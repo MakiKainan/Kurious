@@ -146,6 +146,61 @@ def article_text(pageid):
     return _page(pageid, prop="extracts", explaintext=1, exsectionformat="plain").get("extract", "")
 
 
+_LINK = re.compile(r"\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")  # [[Target#section|shown text]]
+
+
+def links(pageid):
+    """{phrase (lowercase): target title} for every article link in the page's wikitext, keyed by both
+    the target title and the text shown in the article ("[[Proclamation of Indonesian Independence|proclaimed]]")."""
+    page = _page(pageid, prop="revisions", rvprop="content", rvslots="main")
+    wikitext = page.get("revisions", [{}])[0].get("slots", {}).get("main", {}).get("content", "")
+    out = {}
+    for target, shown in _LINK.findall(wikitext):
+        target = target.strip()
+        # shortcut: any colon counts as a namespace (File:, Category:, wikt:), so titles like "Star Wars: …" are skipped
+        if ":" in target or not target or target[0].isdigit() or target == page.get("title"):
+            continue
+        for phrase in (re.sub(r"\s*\(.*\)$", "", target), shown):
+            phrase = " ".join(phrase.split()).lower()
+            if len(phrase) >= 3:
+                out.setdefault(phrase, target)
+    return out
+
+
+def _mentions_phrase(phrase, text):
+    """Where text mentions the linked phrase, or -1. A one-word phrase must be a capitalised name mid-sentence
+    ("in Jakarta"), so common words the article happens to link ("independence", "army") don't count."""
+    for m in re.finditer(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.I):
+        if " " in phrase or (m.group()[0].isupper() and not re.search(r"(^|[.!?]\s+)$", text[:m.start()])):
+            return m.start()
+    return -1
+
+
+def related(pageid, text):
+    """Card for the Wikipedia article that text (the person's answer) mentions, from the links in the person's
+    own article, so it is never made up: {title, description, extract, thumbnail, url}, or None.
+    The first mention wins (answers lead with the answer: "born in Surabaya" before "civil engineering");
+    at the same spot the longer phrase wins ("Surrender of Japan" over "Japan")."""
+    hits = [(pos, -len(p), target) for p, target in links(pageid).items()
+            if (pos := _mentions_phrase(p, text)) >= 0]
+    seen = set()
+    for _, _, target in sorted(hits):
+        if target in seen:
+            continue
+        if len(seen) == 3:  # a missing or disambiguation page: try the next, at most 3
+            break
+        seen.add(target)
+        data, _ = _client()._get({**_Q, "titles": target, "redirects": 1, "prop": "extracts|pageimages|description|pageprops",
+                                  "exintro": 1, "explaintext": 1, "exsentences": 2, "piprop": "thumbnail",
+                                  "pithumbsize": 200, "ppprop": "disambiguation"})
+        p = data.get("query", {}).get("pages", [{}])[0]
+        if p.get("missing") or "disambiguation" in p.get("pageprops", {}) or p.get("title") is None:
+            continue
+        return {"title": p["title"], "description": p.get("description") or "", "extract": p.get("extract") or "",
+                "thumbnail": (p.get("thumbnail") or {}).get("source"), "url": _url(p["title"])}
+    return None
+
+
 def _wikidata(**params):
     # ponytail: wiki.WikiClient._get is hard-wired to the Wikipedia URL; this shares its session and sqlite
     # table, with no TTL (birth dates don't change) and no stale fallback

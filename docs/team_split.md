@@ -66,6 +66,7 @@ OPERATOR_VOICE: str
 | server → browser (ASR) | `{"type":"listening"}` (new query), `{"type":"paused","paused"}` (always-listening off), `{"type":"stopped"}` (utterance ended, reveal), `{"type":"partial","text"}`, `{"type":"query","words"}`, `{"type":"mode","mode","command","index"}` |
 | server → browser (people) | `{"type":"people","items":[{pageid,title,description,thumbnail,url,extract}, …≤5]}` (empty = nobody found) |
 | server → browser (person) | `{"type":"person","person":{…card, facts:{gender,citizenship,born,died}},"voice":"label"}`, then `{"type":"chat","role":"user\|person\|operator","text"}` for the bio, questions, answers and operator hints |
+| server → browser (card) | `{"type":"link","text":"<the answer>","link":{title,description,extract,thumbnail,url}}` after an answer that mentions a page the person's article links to; shown under that answer |
 | server → browser (status) | `{"type":"state","value":"idle\|listening\|thinking\|speaking"}`, `{"type":"latency","stage":"search\|llm\|tts","ms"}`, `{"type":"error","message"}` |
 | server → browser (speech) | `{"type":"audio_start","voice"}`, then binary frames (each one complete WAV = one sentence), then `{"type":"audio_end"}`. The browser sends `playback_done` when playback ends or is cut by push-to-talk |
 

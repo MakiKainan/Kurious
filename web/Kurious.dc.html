@@ -152,8 +152,8 @@ a:hover{color:#1b1f2a}
 
   <aside role="region" aria-label="Conversation" style="position:absolute;left:{{ cardLeft }};right:{{ cardRight }};top:{{ cardTop }};bottom:{{ cardBottom }};width:{{ cardWidth }};height:{{ cardMaxH }};box-sizing:border-box;display:flex;flex-direction:column;translate:{{ personTranslate }};opacity:{{ personOpacity }};pointer-events:{{ personEvents }};transition:opacity .6s ease-in-out, translate 1s ease-in-out;background:#fffdf9;border:1px solid #d9d4c9;box-shadow:0 22px 44px -28px rgba(60,48,30,.35);padding:22px 30px 16px">
     <div style="display:flex;align-items:center;gap:14px;font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:15px">
-      <button onClick="{{ goBack }}" style="background:none;border:0;border-bottom:1px solid #d9d4c9;padding:1px 0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">← back to the five</button>
-      <button onClick="{{ newSearch }}" style="background:none;border:0;border-bottom:1px solid #d9d4c9;padding:1px 0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">new search</button>
+      <button onClick="{{ goBack }}" style="padding:5px 14px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">← back to the five</button>
+      <button onClick="{{ newSearch }}" style="padding:5px 14px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">new search</button>
       <span style="flex:1;height:1px;background:#d9d4c9"></span>
     </div>
     <div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:18px;align-items:start;margin-top:14px">
@@ -175,6 +175,16 @@ a:hover{color:#1b1f2a}
         </sc-if>
         <sc-if value="{{ m.isPerson }}" hint-placeholder-val="{{ false }}">
           <div style="align-self:flex-start;max-width:88%;background:#fff;border:1px solid #e3ddd1;border-radius:12px 12px 12px 2px;padding:8px 14px;font-size:18px;line-height:1.5;color:#1b1f2a;text-wrap:pretty;font-variant-numeric:oldstyle-nums">{{ m.text }}<sc-if value="{{ m.speaking }}" hint-placeholder-val="{{ false }}"><span aria-label="speaking" style="display:inline-flex;align-items:center;gap:2px;height:14px;margin-left:8px;vertical-align:-1px"><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out infinite"></span><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out .15s infinite"></span><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out .3s infinite"></span><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out .45s infinite"></span></span></sc-if></div>
+        </sc-if>
+        <sc-if value="{{ m.hasLink }}" hint-placeholder-val="{{ false }}">
+          <a href="{{ m.linkUrl }}" target="_blank" rel="noopener" title="Open on Wikipedia" style="align-self:flex-start;max-width:88%;margin-top:-4px;display:flex;gap:12px;align-items:center;padding:8px 14px 8px 8px;background:#fffdf9;border:1px solid #e3ddd1;border-left:3px solid #7a1f2b;border-radius:8px;text-decoration:none;color:#1b1f2a;transition:background .18s ease" style-hover="background:#f5f1ea">
+            <span style="flex:none;width:52px;height:52px;border:1px solid #e3ddd1;background:{{ m.linkBg }};filter:sepia(.08)"></span>
+            <span style="display:flex;flex-direction:column;gap:1px;min-width:0">
+              <span style="font-size:17.5px;font-style:italic;line-height:1.25">{{ m.linkTitle }}</span>
+              <span style="font-size:14.5px;line-height:1.35;color:#6b6f78">{{ m.linkDesc }}</span>
+              <span style="font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:14.5px;color:#7a1f2b">Read on Wikipedia →</span>
+            </span>
+          </a>
         </sc-if>
         <sc-if value="{{ m.isOp }}" hint-placeholder-val="{{ false }}">
           <div style="align-self:center;max-width:90%;text-align:center;font-variant-caps:all-small-caps;letter-spacing:.08em;font-size:14.5px;color:#6b6f78">{{ m.text }}</div>
@@ -241,7 +251,8 @@ class Component extends DCLogic {
       facts: { gender: 'male', citizenship: 'Switzerland', born: 1879, died: 1955 }, voice: 'American male (ryan)',
       bio: "I'm Albert Einstein, a theoretical physicist born in Ulm in 1879. I gave the world the theory of relativity, and I won the 1921 Nobel Prize in Physics. What would you like to know about me?",
       q: 'why did you win the nobel prize',
-      a: 'Not for relativity, surprisingly. The committee honoured my explanation of the photoelectric effect: the idea that light comes in small packets of energy.' },
+      a: 'Not for relativity, surprisingly. The committee honoured my explanation of the photoelectric effect: the idea that light comes in small packets of energy.',
+      link: { title: 'Photoelectric effect', description: 'Emission of electrons when light hits a material', url: 'https://en.wikipedia.org/wiki/Photoelectric_effect' } },
     { words: ['painter', 'sunflowers'],
       people: [{ title: 'Vincent van Gogh', description: 'Dutch painter (1853–1890)' },
         { title: 'Paul Gauguin', description: 'French painter (1848–1903)' },
@@ -251,7 +262,8 @@ class Component extends DCLogic {
       facts: { gender: 'male', citizenship: 'Netherlands', born: 1853, died: 1890 }, voice: 'American male (joe)',
       bio: "I'm Vincent van Gogh, a Dutch painter born in 1853. In little more than ten years I made about two thousand artworks, among them my Sunflowers and The Starry Night, yet I sold almost nothing while I lived. What would you like to know about me?",
       q: 'where did you paint the starry night',
-      a: 'In June 1889, at the asylum in Saint-Rémy-de-Provence. The view came from the window of my room, though I painted the village partly from memory.' },
+      a: 'In June 1889, at the asylum in Saint-Rémy-de-Provence. The view came from the window of my room, though I painted the village partly from memory.',
+      link: { title: 'Saint-Rémy-de-Provence', description: 'Commune in Bouches-du-Rhône, France', url: 'https://en.wikipedia.org/wiki/Saint-R%C3%A9my-de-Provence' } },
     { words: ['chemist', 'radium'],
       people: [{ title: 'Marie Curie', description: 'Polish and French physicist and chemist (1867–1934)' },
         { title: 'Pierre Curie', description: 'French physicist (1859–1906)' },
@@ -261,7 +273,8 @@ class Component extends DCLogic {
       facts: { gender: 'female', citizenship: 'France', born: 1867, died: 1934 }, voice: 'American female (amy)',
       bio: "I'm Marie Curie, born Maria Skłodowska in Warsaw in 1867. With my husband Pierre I discovered polonium and radium, and I am the only person to win Nobel Prizes in two sciences, physics and chemistry. What would you like to know about me?",
       q: 'why did you name it polonium',
-      a: 'I named it after my homeland, Poland, which then had no state of its own; it was divided among Russia, Prussia and Austria. I hoped the name would draw attention to its fate.' }
+      a: 'I named it after my homeland, Poland, which then had no state of its own; it was divided among Russia, Prussia and Austria. I hoped the name would draw attention to its fate.',
+      link: { title: 'Polonium', description: 'Chemical element with atomic number 84', url: 'https://en.wikipedia.org/wiki/Polonium' } }
   ];
   thumbs = {};
 
@@ -364,6 +377,14 @@ class Component extends DCLogic {
         this.setState(s => m.role === 'user'  // the asked question stays under the globe until the next one
           ? { chat: s.chat.concat(m), qPartial: '', lat: {}, finals: m.text.split(/\s+/).filter(Boolean), partial: '' }
           : { chat: s.chat.concat(m), thinking: false });
+        break;
+      }
+      case 'link': {  // Wikipedia card for an answer, arrives while it is spoken; attach it to that answer
+        const l = msg.link || {};
+        this.setState(s => {
+          const i = s.chat.map(m => m.role === 'person' && m.text === msg.text).lastIndexOf(true);
+          return i < 0 ? {} : { chat: s.chat.map((m, j) => j === i ? { ...m, link: l } : m) };
+        });
         break;
       }
       case 'mode':
@@ -518,12 +539,13 @@ class Component extends DCLogic {
     at(1300, { type: 'latency', stage: 'llm', ms: 1280 }); at(0, { type: 'chat', role: 'person', text: s.bio }); speak(s.bio);
     at(900, { type: 'state', value: 'listening' }); say(s.q);
     at(600, { type: 'chat', role: 'user', text: s.q }); at(0, { type: 'state', value: 'thinking' });
-    at(1400, { type: 'latency', stage: 'llm', ms: 1350 }); at(0, { type: 'chat', role: 'person', text: s.a }); speak(s.a);
+    at(1400, { type: 'latency', stage: 'llm', ms: 1350 }); at(0, { type: 'chat', role: 'person', text: s.a });
+    if (s.link) at(0, { type: 'link', text: s.a, link: s.link }); speak(s.a);  // the card arrives as the answer is spoken
     return { events: ev, length: t + 4000 };
   }
   withThumbs(m) {  // portraits fetched from Wikipedia while the session plays
     const th = p => ({ ...p, thumbnail: p.thumbnail || this.thumbs[p.title] || '' });
-    return m.type === 'people' ? { ...m, items: m.items.map(th) } : m.type === 'person' ? { ...m, person: th(m.person) } : m;
+    return m.type === 'people' ? { ...m, items: m.items.map(th) } : m.type === 'person' ? { ...m, person: th(m.person) } : m.type === 'link' ? { ...m, link: th(m.link) } : m;
   }
   startDemo() {
     if (this.demo.active || this.dead) return;
@@ -532,7 +554,7 @@ class Component extends DCLogic {
   }
   loadSession(i) {
     const d = this.demo; d.idx = i; d.tl = this.buildTimeline(this.sessions[i]); d.t = 0; d.fired = 0;
-    this.sessions[i].people.forEach(p => this.prefetch(p.title).then(j => { if (j && j.thumbnail) this.thumbs[p.title] = j.thumbnail.source; }));
+    this.sessions[i].people.concat(this.sessions[i].link || []).forEach(p => this.prefetch(p.title).then(j => { if (j && j.thumbnail) this.thumbs[p.title] = j.thumbnail.source; }));
     this.setState({ session: i, paused: false, playing: false });
   }
   tickDemo(dt) {
@@ -1037,7 +1059,10 @@ class Component extends DCLogic {
       personBg: this.portraitBg(who.thumbnail), whoMeta: [this.lifespan(facts), facts.citizenship].filter(Boolean).join(' · '),
       voiceLabel: s.voice || 'synthetic',
       chat: s.chat.map((m, i) => ({ text: m.text, isUser: m.role === 'user', isPerson: m.role === 'person', isOp: m.role !== 'user' && m.role !== 'person',
-        speaking: s.playing && m.role === 'person' && i === s.chat.length - 1 })),
+        speaking: s.playing && m.role === 'person' && i === s.chat.length - 1,
+        hasLink: !!(m.link && m.link.title), linkTitle: m.link ? m.link.title : '', linkBg: this.portraitBg(m.link && m.link.thumbnail),
+        linkDesc: m.link ? m.link.description || String(m.link.extract || '').slice(0, 140) : '',
+        linkUrl: m.link ? (/^https:\/\/en\.wikipedia\.org\//.test(m.link.url) ? m.link.url : this.wikiUrl(m.link.title)) : '' })),
       goBack: blur(() => this.send({ type: 'back' })), newSearch: blur(() => this.send({ type: 'new_search' })),
       hint: s.hint, hasHint: !!s.hint && !s.person,
       hasState: s.status !== 'connecting' && !!stateLabel, stateLabel,

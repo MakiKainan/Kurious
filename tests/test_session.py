@@ -12,7 +12,8 @@ calls = []
 people = _types.SimpleNamespace(
     find_people=lambda words: CARDS, top_people=lambda words, cands, k=5: cands[:k],
     article_text=lambda pageid: "full article", facts=lambda pageid: {"gender": "male"},
-    chunks=lambda q, text, k=4: ["passage about " + q])
+    chunks=lambda q, text, k=4: ["passage about " + q], links=lambda pageid: {},
+    related=lambda pageid, text: {"title": "Corsica", "description": "Island", "extract": "", "thumbnail": None, "url": "u"} if "Corsica" in text else None)
 llm = _types.SimpleNamespace(
     bio=lambda person, intro: calls.append(("bio", person["title"], intro)) or "I am " + person["title"] + ".",
     answer=lambda person, ctx, hist, q: calls.append(("answer", ctx, list(hist), q)) or "In Corsica.")
@@ -308,6 +309,8 @@ async def test_voice_command_pick_bio_and_question():
     _, ctx, hist, q = calls[-1]
     assert ctx == ["passage about where was she born"] and hist == [{"role": "assistant", "content": "I am Josephine."}]
     assert {"type": "chat", "role": "person", "text": "In Corsica."} in out and len(s.history) == 3
+    link = next(m for m in out if isinstance(m, dict) and m["type"] == "link")  # the card, tied to its answer
+    assert link["text"] == "In Corsica." and link["link"]["title"] == "Corsica"
     await s.command({"type": "back"})
     assert s.mode == "keyword" and s.person is None and out[-2] == {"type": "people", "items": CARDS}
     assert s.choosing  # back to the five: still guarded

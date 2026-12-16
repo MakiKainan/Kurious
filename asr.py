@@ -212,6 +212,7 @@ class Session:
         self.person = None         # picked person: card dict + article text + voice
         self.history = []          # chat turns with the picked person, for the LLM
         self.task = None           # running pick/answer (LLM + TTS), cancelled by a newer one
+        self.link_task = None      # Wikipedia card for the last answer, fetched while it is spoken
         self.llm_calls = deque()
 
     @property
@@ -449,6 +450,7 @@ class Session:
         await self.send({"type": "person", "person": person, "voice": tts.voice_label(voice)})
         # embed the article's passages now (~2 s once per article), not on the first question (NFR-3)
         asyncio.get_running_loop().run_in_executor(None, people.chunks, "", text)
+        asyncio.get_running_loop().run_in_executor(None, people.links, card["pageid"])  # for the answer cards
         if not self._llm_allowed():
             return await self._operator("Too many requests; wait a moment and try again.")
         intro = card.get("extract") or text[:1500]
@@ -472,7 +474,18 @@ class Session:
         reply = await self._timed("llm", llm.answer, p["card"], context, self.history, question)
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": reply}]
         await self.send({"type": "chat", "role": "person", "text": reply})
+        self.link_task = asyncio.create_task(self._link(p, reply))  # beside the speech, so it never delays it
         await self._say(reply, p["voice"])
+
+    async def _link(self, p, reply):
+        """Card for the Wikipedia article the answer mentions (people.related). Optional: a failure only logs."""
+        try:
+            link = await asyncio.to_thread(people.related, p["card"]["pageid"], reply)
+        except Exception as e:
+            print(f"[session {self.id}] no link card: {e!r}", file=sys.stderr)
+            return
+        if link and self.person is p:  # still talking to the same person
+            await self.send({"type": "link", "text": reply, "link": link})
 
     async def _operator(self, text, speak=True):
         await self.send({"type": "chat", "role": "operator", "text": text})

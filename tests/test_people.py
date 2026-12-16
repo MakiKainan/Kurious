@@ -148,6 +148,47 @@ def online():
         return False
 
 
+class LinkClient:
+    """The person's wikitext (prop=revisions) and one page per title (titles=)."""
+
+    def __init__(self, wikitext, pages):
+        self.wikitext, self.pages, self.titles = wikitext, pages, []
+
+    def _get(self, params):
+        if params.get("prop") == "revisions":
+            return {"query": {"pages": [{"pageid": 1, "title": "Sukarno",
+                                         "revisions": [{"slots": {"main": {"content": self.wikitext}}}]}]}}, "net"
+        self.titles.append(params["titles"])
+        return {"query": {"pages": [self.pages.get(params["titles"], {"title": params["titles"], "missing": True})]}}, "net"
+
+
+def test_related_card():
+    wikitext = ("Born in [[Surabaya]]. He [[Proclamation of Indonesian Independence|proclaimed Indonesian independence]] "
+                "after the [[Surrender of Japan|Japanese surrender]] and the [[Japan]] years. [[File:Sukarno.jpg|thumb]] "
+                "[[Sukarno]] [[1945]] studied [[civil engineering]] in [[Bandung (disambiguation)|Bandung]] "
+                "and fought for [[independence]] with [[Mohammad Hatta#Early life|Hatta]].")
+    pages = {t: {"title": t, "description": t + " desc", "thumbnail": {"source": "http://img"}} for t in
+             ("Surabaya", "Proclamation of Indonesian Independence", "Surrender of Japan", "Japan", "Civil engineering",
+              "Mohammad Hatta")}
+    pages["Bandung (disambiguation)"] = {"title": "Bandung (disambiguation)", "pageprops": {"disambiguation": ""}}
+    people._client = lambda: LinkClient(wikitext, pages)
+    links = people.links(1)
+    assert links["proclaimed indonesian independence"] == links["proclamation of indonesian independence"]
+    assert "sukarno" not in links and "1945" not in links and not any("file" in k for k in links)
+    assert links["hatta"] == "Mohammad Hatta"  # the #section is dropped
+    title = lambda text: (people.related(1, text) or {}).get("title")
+    assert title("I proclaimed Indonesian independence in Jakarta.") == "Proclamation of Indonesian Independence"
+    assert title("I was born in Surabaya and studied civil engineering.") == "Surabaya"  # first mention wins
+    assert title("After the Japanese surrender, we moved fast.") == "Surrender of Japan"  # longer phrase at one spot
+    assert title("Independence was everything; independence for all.") is None  # common word, not a name
+    assert title("Japan was hard. My friend Hatta helped.") == "Mohammad Hatta"  # one word at sentence start: skipped
+    assert title("I lived in Bandung.") is None  # disambiguation page, nothing else mentioned
+    card = people.related(1, "Born in Surabaya.")
+    assert card == {"title": "Surabaya", "description": "Surabaya desc", "extract": "", "thumbnail": "http://img",
+                    "url": "https://en.wikipedia.org/wiki/Surabaya"}
+    print("ok test_related_card")
+
+
 def test_network():
     import importlib
     importlib.reload(people)  # drop the fake client
@@ -181,6 +222,7 @@ if __name__ == "__main__":
     test_facts_without_wikidata()
     test_passages()
     test_chunks_keywords()
+    test_related_card()
     people._client = real_client
     print("offline ok")
     if online():

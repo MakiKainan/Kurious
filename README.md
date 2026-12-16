@@ -13,7 +13,7 @@ Speech recognition (Vosk) and speech synthesis (Piper) run on our own server; on
 | 1 · Find | *"indonesia independence **search**"* | Words appear live under the globe; the word **search** (or the **Stop & Search** button) runs the search. **clear** starts the sentence over. |
 | 2 · Choose | *"number one"* … *"number five"* | Pick one of the five people (or click a face). While the five are shown, only commands are recognised, so a misheard word can't start a new search. |
 | 3 · Meet | — | A 10–20 second first-person bio, spoken in a voice chosen from the person's gender and origin. |
-| 4 · Ask | *"where were you born"* | The answer comes from the article, spoken back. Your question appears live under the globe. |
+| 4 · Ask | *"where were you born"* | The answer comes from the article, spoken back. Your question appears live under the globe. If the answer mentions a page the person's article links to (a place, an event), a Wikipedia card for it appears under the answer. |
 
 Anytime: **goodbye** (back to the five), **new search** (start over), **stop** (stop listening). Hold **Space** to talk, or switch on **Always Listen**. A guide bar at the top always shows what you can say at the current step.
 

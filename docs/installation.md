@@ -200,6 +200,7 @@ then `sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress valid
 | Read the logs | `tail -20 logs/asr.csv` · `tail -20 logs/latency.csv` |
 | LLM keys and quota left | `sudo docker compose exec kurious python llm.py --check` (laptop: `py -3.13 llm.py --check`). One tiny request per model; keys are never printed |
 | Check the mic audio the server hears | Add `command: ["python", "asr.py", "--host", "0.0.0.0", "--port", "7860", "--no-browser", "--save-audio"]` under the service, `sudo docker compose up -d`, then listen to `logs/last_utterance.wav`. Remove it afterwards |
+| Scripted demo (no microphone, no LLM quota) | Add `?demo` to the page URL, e.g. `https://kurious.britod.my.id/Kurious.dc.html?demo`. It replays three sessions of the real flow (search, the five, "number one", bio, one question), silently. The page also falls back to it by itself when the server cannot be reached. Click **demo mode** at the top right to connect to the server instead |
 | Find the app folder of a running container | `sudo docker inspect kurious-kurious-1 --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}'` |
 
 Compose commands only see the containers of the folder they are run in. From another folder, `docker compose` says the service is not running even when the site works; use plain `sudo docker ps` / `sudo docker logs <name>` or `cd` to the app folder.

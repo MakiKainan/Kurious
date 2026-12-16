@@ -229,23 +229,41 @@ class Component extends DCLogic {
   pending = null; summaries = {}; cardCache = {};
   demo = { active: false, t: 0, idx: 0, fired: 0, tl: null };
 
+  // Demo mode: scripted replays of the real flow (keywords -> search -> the five -> "number one" -> bio -> one question).
+  // Starts when the server can't be reached, or on purpose with ?demo. No sound; portraits come from Wikipedia when online.
   sessions = [
-    { words: ['napoleon', 'war', 'russia', 'winter'],
-      interim: { 1: { title: 'Napoleonic Wars' }, 2: { title: 'French invasion of Russia' } },
-      article: { title: 'French invasion of Russia', url: 'https://en.wikipedia.org/wiki/French_invasion_of_Russia', description: '1812 campaign of the Napoleonic Wars',
-        extract: 'The French invasion of Russia, known in Russia as the Patriotic War of 1812, was launched by Napoleon to compel the Russian Empire back into the Continental Blockade of Britain. Some 600,000 men crossed the Neman in June; after the burning of Moscow and an early, bitter winter, fewer than a fifth came home.',
-        thumbnail: '', parts: { rel: 0.57, cov: 1.0, int: 0.90 }, also: ['French occupation of Moscow', 'Attrition warfare against Napoleon'] } },
-    { words: ['volcano', 'iceland', 'cave', 'music'],
-      interim: { 1: { title: 'Eyjafjallajökull' }, 2: { title: 'Þríhnúkagígur' } },
-      article: { title: 'Þríhnúkagígur', url: 'https://en.wikipedia.org/wiki/%C3%9Er%C3%ADhn%C3%BAkag%C3%ADgur', description: 'Dormant volcano in southwest Iceland',
-        extract: 'Þríhnúkagígur is a dormant volcano near Reykjavík whose magma chamber, unusually, never refilled after its last eruption some four thousand years ago. Visitors descend 120 metres by an open window-cleaner’s lift into the vast chamber, whose resonant walls have drawn musicians to perform inside the mountain.',
-        thumbnail: '', parts: { rel: 0.61, cov: 0.75, int: 0.94 }, also: ['Eyjafjallajökull', 'Lava tube'] } },
-    { words: ['shark', 'ocean', 'horror', 'film'],
-      interim: { 1: { title: 'Great white shark' }, 2: { title: 'Jaws (film)' } },
-      article: { title: 'Monster Shark', url: 'https://en.wikipedia.org/wiki/Monster_Shark', description: '1984 Italian science-fiction horror film',
-        extract: 'Monster Shark, released in Italy as Shark: Rosso nell’oceano and elsewhere as Devil Fish, is a 1984 science-fiction horror film directed by Lamberto Bava. A marine biologist and a dolphin trainer investigate mutilated bodies off the Florida coast and uncover a creature engineered to be part shark, part octopus.',
-        thumbnail: '', parts: { rel: 0.52, cov: 1.0, int: 0.97 }, also: ['Jaws (film)', 'Sharksploitation'] } }
+    { words: ['physicist', 'relativity'],
+      people: [{ title: 'Albert Einstein', description: 'German-born physicist (1879–1955)' },
+        { title: 'Hendrik Lorentz', description: 'Dutch physicist (1853–1928)' },
+        { title: 'Arthur Eddington', description: 'English astronomer and physicist (1882–1944)' },
+        { title: 'Hermann Minkowski', description: 'German mathematician (1864–1909)' },
+        { title: 'Max Planck', description: 'German theoretical physicist (1858–1947)' }],
+      facts: { gender: 'male', citizenship: 'Switzerland', born: 1879, died: 1955 }, voice: 'American male (ryan)',
+      bio: "I'm Albert Einstein, a theoretical physicist born in Ulm in 1879. I gave the world the theory of relativity, and I won the 1921 Nobel Prize in Physics. What would you like to know about me?",
+      q: 'why did you win the nobel prize',
+      a: 'Not for relativity, surprisingly. The committee honoured my explanation of the photoelectric effect: the idea that light comes in small packets of energy.' },
+    { words: ['painter', 'sunflowers'],
+      people: [{ title: 'Vincent van Gogh', description: 'Dutch painter (1853–1890)' },
+        { title: 'Paul Gauguin', description: 'French painter (1848–1903)' },
+        { title: 'Theo van Gogh (art dealer)', description: 'Dutch art dealer (1857–1891)' },
+        { title: 'Johanna van Gogh-Bonger', description: 'Dutch art collector and translator (1862–1925)' },
+        { title: 'Émile Bernard', description: 'French painter (1868–1941)' }],
+      facts: { gender: 'male', citizenship: 'Netherlands', born: 1853, died: 1890 }, voice: 'American male (joe)',
+      bio: "I'm Vincent van Gogh, a Dutch painter born in 1853. In little more than ten years I made about two thousand artworks, among them my Sunflowers and The Starry Night, yet I sold almost nothing while I lived. What would you like to know about me?",
+      q: 'where did you paint the starry night',
+      a: 'In June 1889, at the asylum in Saint-Rémy-de-Provence. The view came from the window of my room, though I painted the village partly from memory.' },
+    { words: ['chemist', 'radium'],
+      people: [{ title: 'Marie Curie', description: 'Polish and French physicist and chemist (1867–1934)' },
+        { title: 'Pierre Curie', description: 'French physicist (1859–1906)' },
+        { title: 'Irène Joliot-Curie', description: 'French chemist (1897–1956)' },
+        { title: 'Ernest Rutherford', description: 'New Zealand-born physicist (1871–1937)' },
+        { title: 'Frederick Soddy', description: 'English radiochemist (1877–1956)' }],
+      facts: { gender: 'female', citizenship: 'France', born: 1867, died: 1934 }, voice: 'American female (amy)',
+      bio: "I'm Marie Curie, born Maria Skłodowska in Warsaw in 1867. With my husband Pierre I discovered polonium and radium, and I am the only person to win Nobel Prizes in two sciences, physics and chemistry. What would you like to know about me?",
+      q: 'why did you name it polonium',
+      a: 'I named it after my homeland, Poland, which then had no state of its own; it was divided among Russia, Prussia and Austria. I hoped the name would draw attention to its fate.' }
   ];
+  thumbs = {};
 
   componentDidMount() {
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -268,7 +286,7 @@ class Component extends DCLogic {
     const loop = now => { if (this.dead) return; const dt = Math.min(0.1, (now - last) / 1000); last = now; this.tickDemo(dt); this.raf = requestAnimationFrame(loop); };
     this.raf = requestAnimationFrame(loop);
     this.initScene().catch(err => console.warn('[kurious] scene failed', err));
-    this.connect();
+    if (new URLSearchParams(location.search).has('demo')) this.startDemo(); else this.connect();  // ?demo: the scripted demo on purpose
   }
   componentWillUnmount() {
     this.dead = true; cancelAnimationFrame(this.raf);
@@ -321,7 +339,6 @@ class Component extends DCLogic {
         this.pending = msg; this.prefetch(msg.title);
         break;
       case 'stopped':
-        if (this.demo.active) this.setState({ paused: true });  // live: the server says so with `paused`
         this.ended = true;
         if (this.pending) this.reveal(this.pending);
         if (this.pendingPeople) this.setState({ people: this.pendingPeople });
@@ -478,21 +495,35 @@ class Component extends DCLogic {
     ws.onclose = () => { clearTimeout(fallback); this.ws = null; if (this.dead) return; if (opened) this.handleEvent({ type: 'listening' }); this.startDemo(); };
   }
 
-  buildTimeline(s) {
-    let seed = 11 + s.words.length * 7 + s.words[0].length;
-    const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    const ev = [[0, { type: 'listening' }]]; let t = 700;
-    s.words.forEach((w, wi) => {
-      const base = s.words.slice(0, wi).join(' ') + (wi ? ' ' : '');
-      const cuts = [...new Set([Math.min(2, w.length), Math.ceil(w.length * 0.6), w.length])];
-      cuts.forEach(n => { t += 170 + r() * 170; ev.push([t, { type: 'partial', text: base + w.slice(0, n) }]); });
-      t += 240; ev.push([t, { type: 'query', words: s.words.slice(0, wi + 1), new: w }]);
-      if (s.interim[wi]) { t += 120; ev.push([t, Object.assign({ type: 'article' }, s.interim[wi])]); }
-      t += 140;
+  buildTimeline(s) {  // the messages the server sends for one session, in its order
+    const ev = []; let t = 0;
+    const at = (dt, m) => { t += dt; ev.push([t, m]); };
+    const say = (text, keywords) => text.split(' ').forEach((w, i, all) => {  // live partial word by word
+      at(380, { type: 'partial', text: all.slice(0, i + 1).join(' ') });
+      if (keywords && i < s.words.length) at(200, { type: 'query', words: s.words.slice(0, i + 1), new: w });
     });
-    t += 220; ev.push([t, Object.assign({ type: 'article' }, s.article)]);
-    t += 650; ev.push([t, { type: 'stopped' }]);
-    return { events: ev, length: 15000 };
+    const speak = text => {  // ~3 words a second, shown with the sound wave
+      at(0, { type: 'state', value: 'speaking' }); at(0, { type: 'playing', on: true });
+      at(900 + text.split(' ').length * 330, { type: 'playing', on: false }); at(0, { type: 'state', value: 'idle' });
+    };
+    const found = 'I found five people. Say a number from one to five, or say new search.';
+    at(0, { type: 'listening' }); at(400, { type: 'state', value: 'listening' });
+    say(s.words.concat('search').join(' '), true);
+    at(0, { type: 'state', value: 'searching' });
+    at(1500, { type: 'latency', stage: 'search', ms: 1460 }); at(0, { type: 'people', items: s.people }); at(0, { type: 'stopped' });
+    at(0, { type: 'chat', role: 'operator', text: found }); speak(found);
+    at(800, { type: 'state', value: 'listening' }); say('number one');
+    at(500, { type: 'mode', mode: 'question', command: 'pick', index: 0 }); at(0, { type: 'state', value: 'thinking' });
+    at(1200, { type: 'person', person: { ...s.people[0], facts: s.facts }, voice: s.voice });
+    at(1300, { type: 'latency', stage: 'llm', ms: 1280 }); at(0, { type: 'chat', role: 'person', text: s.bio }); speak(s.bio);
+    at(900, { type: 'state', value: 'listening' }); say(s.q);
+    at(600, { type: 'chat', role: 'user', text: s.q }); at(0, { type: 'state', value: 'thinking' });
+    at(1400, { type: 'latency', stage: 'llm', ms: 1350 }); at(0, { type: 'chat', role: 'person', text: s.a }); speak(s.a);
+    return { events: ev, length: t + 4000 };
+  }
+  withThumbs(m) {  // portraits fetched from Wikipedia while the session plays
+    const th = p => ({ ...p, thumbnail: p.thumbnail || this.thumbs[p.title] || '' });
+    return m.type === 'people' ? { ...m, items: m.items.map(th) } : m.type === 'person' ? { ...m, person: th(m.person) } : m;
   }
   startDemo() {
     if (this.demo.active || this.dead) return;
@@ -501,14 +532,18 @@ class Component extends DCLogic {
   }
   loadSession(i) {
     const d = this.demo; d.idx = i; d.tl = this.buildTimeline(this.sessions[i]); d.t = 0; d.fired = 0;
-    this.setState({ session: i, paused: false });
+    this.sessions[i].people.forEach(p => this.prefetch(p.title).then(j => { if (j && j.thumbnail) this.thumbs[p.title] = j.thumbnail.source; }));
+    this.setState({ session: i, paused: false, playing: false });
   }
   tickDemo(dt) {
     const d = this.demo;
     if (!d.active || !d.tl || this.state.paused) return;
     d.t += dt * 1000;
     const ev = d.tl.events;
-    while (d.fired < ev.length && ev[d.fired][0] <= d.t) this.handleEvent(ev[d.fired++][1]);
+    while (d.fired < ev.length && ev[d.fired][0] <= d.t) {
+      const m = ev[d.fired++][1];
+      if (m.type === 'playing') this.setState({ playing: m.on }); else this.handleEvent(this.withThumbs(m));
+    }
     if (d.t >= d.tl.length) this.loadSession((d.idx + 1) % this.sessions.length);
   }
   send(msg) {
@@ -1005,12 +1040,12 @@ class Component extends DCLogic {
         speaking: s.playing && m.role === 'person' && i === s.chat.length - 1 })),
       goBack: blur(() => this.send({ type: 'back' })), newSearch: blur(() => this.send({ type: 'new_search' })),
       hint: s.hint, hasHint: !!s.hint && !s.person,
-      hasState: s.status === 'live' && !!stateLabel, stateLabel,
+      hasState: s.status !== 'connecting' && !!stateLabel, stateLabel,
       hasLatency: !!latencyText, latencyText,
       errText: s.err, errOpacity: s.err ? '1' : '0', errTop: narrow ? '150px' : '72px',
       // voice guide: only the commands that work at the current step (find -> choose -> talk)
       stopLabel: s.person ? 'Stop' : 'Stop & Search', stopTitle: s.person ? 'Stop listening; what you said is asked' : 'Stop listening and search the words heard so far',
-      guideOn: s.status === 'live', guideTop: narrow ? '92px' : '26px', guideMaxW: narrow ? '94vw' : 'max(360px, calc(100vw - 640px))',
+      guideOn: s.status !== 'connecting', guideTop: narrow ? '92px' : '26px', guideMaxW: narrow ? '94vw' : 'max(360px, calc(100vw - 640px))',
       guideStep: personOn ? '3 · talk' : peopleOn && s.people.length ? '2 · choose' : '1 · find',
       guideItems: personOn ? [{ say: 'where were you born?', does: 'ask anything' }, { say: 'clear', does: 'redo' }, { say: 'goodbye', does: 'back to the five' }, { say: 'new search', does: 'start over' }]
         : peopleOn && s.people.length ? [{ say: s.people.length > 1 ? 'number one … ' + ['', 'one', 'two', 'three', 'four', 'five'][s.people.length] : 'number one', does: 'talk with them' }, { say: 'new search', does: 'someone else' }]

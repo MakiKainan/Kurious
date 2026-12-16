@@ -78,7 +78,7 @@ Each finalized word triggers a live article update — not a batch after all six
 - Measured: rerank of a fresh ~76-article pool 1.1–1.5s cold (MiniLM, 4 threads, 128 tokens; 256 tokens was ~4.5s), ~30ms when embeddings are cached. Model load ~11s of imports at startup, in the background. Sample top picks: "napoleon war russia" → French invasion of Russia; "shark ocean horror" → Monster Shark; "volcano iceland music" → Thrihnukagigur.
 
 ### ✅ Step 5 — Frontend
-- [x] Connected interactive 3D WebGL puzzle-globe frontend (`superfront end/Kurious.dc.html`) to live ASR and search pipeline.
+- [x] Connected interactive 3D WebGL puzzle-globe frontend (`web/Kurious.dc.html`) to live ASR and search pipeline.
 - [x] `server.py` hosts a WebSocket server on `ws://localhost:8765` and static HTTP server on `http://localhost:8000` (with auto-redirect from `/`).
 - [x] Live events stream in real time: `partial` (spinning globe impulse & flickering text), `query` (inked words on 3D tiles), `article` (prefetched top candidate + runner-up tiles), and `stopped` (rotates globe, lifts & slots tile, slides out editorial article card).
 - [x] Tested via `test_server.py`.

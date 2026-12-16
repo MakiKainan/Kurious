@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kurious</title>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <script src="./support.js"></script>
 </head>
 <body>
@@ -17,6 +19,10 @@ a{color:#7a1f2b}
 a:hover{color:#1b1f2a}
 ::selection{background:#ece2cc}
 @keyframes kFlicker{0%,100%{opacity:.78}50%{opacity:1}}
+@keyframes kWave{0%,100%{opacity:.45}50%{opacity:1}}
+@keyframes kDot{0%,80%,100%{opacity:.2;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+@keyframes kSpin{to{transform:rotate(360deg)}}
+@keyframes kBar{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
 @media (prefers-reduced-motion: reduce){*{animation:none !important}}
 </style>
 </helmet>
@@ -36,24 +42,45 @@ a:hover{color:#1b1f2a}
       </sc-if>
       <sc-if value="{{ isDemo }}" hint-placeholder-val="{{ false }}">
         <span style="width:6px;height:6px;border-radius:50%;border:1px solid #6b6f78"></span>
-        <button onClick="{{ reconnect }}" title="Try ws://localhost:8765 again" style="background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#6b6f78;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">demo mode</button>
+        <button onClick="{{ reconnect }}" title="Try to reconnect to the server" style="background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#6b6f78;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">demo mode</button>
       </sc-if>
       <sc-if value="{{ isConnecting }}" hint-placeholder-val="{{ true }}">
         <span style="font-style:italic">connecting…</span>
       </sc-if>
+      <sc-if value="{{ hasState }}" hint-placeholder-val="{{ false }}">
+        <span style="color:#d9d4c9">·</span>
+        <span aria-live="polite" style="color:#7a1f2b;font-style:italic;animation:kFlicker 1.9s ease-in-out infinite">{{ stateLabel }}</span>
+      </sc-if>
     </div>
   </header>
+  <sc-if value="{{ guideOn }}" hint-placeholder-val="{{ true }}">
+    <nav aria-label="Voice commands" style="position:absolute;left:50%;top:{{ guideTop }};translate:-50% 0;max-width:{{ guideMaxW }};z-index:15;pointer-events:none;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:4px 16px;padding:7px 16px;background:rgba(255,253,249,.82);border:1px solid #e3ddd1;border-radius:999px;box-shadow:0 6px 18px -14px rgba(60,48,30,.35);white-space:nowrap">
+      <span style="font-variant-caps:all-small-caps;letter-spacing:.12em;font-size:14px;color:#7a1f2b">{{ guideStep }}</span>
+      <sc-for list="{{ guideItems }}" as="g" hint-placeholder-count="3">
+        <span style="display:inline-flex;align-items:baseline;gap:6px"><em style="font-size:16.5px;color:#1b1f2a">“{{ g.say }}”</em><span style="font-variant-caps:all-small-caps;letter-spacing:.06em;font-size:14px;color:#6b6f78">{{ g.does }}</span></span>
+      </sc-for>
+    </nav>
+  </sc-if>
+  <sc-if value="{{ hasLatency }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;top:64px;right:32px;font-size:13.5px;letter-spacing:.04em;color:#6b6f78;font-variant-numeric:oldstyle-nums;pointer-events:none;white-space:nowrap">{{ latencyText }}</div>
+  </sc-if>
 
   <div aria-live="polite" style="position:absolute;left:{{ lineLeft }};top:{{ lineTop }};translate:-50% 0;opacity:{{ lineOpacity }};transition:left 1.2s ease-in-out, top 1.2s ease-in-out, opacity .6s ease-in-out;width:{{ lineWidth }};display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;pointer-events:none">
+    <sc-if value="{{ hasHint }}" hint-placeholder-val="{{ false }}">
+      <div style="font-style:italic;font-size:19px;line-height:1.3;color:#7a1f2b">{{ hint }}</div>
+    </sc-if>
     <sc-if value="{{ showPrompt }}" hint-placeholder-val="{{ true }}">
       <div style="font-family:'Pinyon Script',cursive;font-size:36px;line-height:1.2;color:#6b6f78">Speak, and follow the thread…</div>
     </sc-if>
     <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:2px 10px;font-family:'Cormorant Garamond',serif;font-size:32px;line-height:1.25">
       <sc-for list="{{ tokens }}" as="tok" hint-placeholder-count="0">
-        <sc-if value="{{ tok.final }}" hint-placeholder-val="{{ true }}"><span style="color:#1b1f2a;font-weight:500">{{ tok.text }}</span></sc-if>
+        <sc-if value="{{ tok.final }}" hint-placeholder-val="{{ true }}"><span style="color:#1b1f2a;font-weight:500;animation:{{ tok.anim }}">{{ tok.text }}</span></sc-if>
         <sc-if value="{{ tok.partial }}" hint-placeholder-val="{{ false }}"><span style="color:#6b6f78;font-style:italic;animation:kFlicker 1.9s ease-in-out infinite">{{ tok.text }}</span></sc-if>
       </sc-for>
     </div>
+    <sc-if value="{{ isSearching }}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="font-style:italic;font-size:19px;color:#7a1f2b">searching Wikipedia<span style="display:inline-block;animation:kDot 1.2s ease-in-out infinite">.</span><span style="display:inline-block;animation:kDot 1.2s ease-in-out .2s infinite">.</span><span style="display:inline-block;animation:kDot 1.2s ease-in-out .4s infinite">.</span></div>
+    </sc-if>
   </div>
 
   <div ref="{{ hereRef }}" aria-hidden="true" style="position:absolute;left:0;top:0;opacity:0;transition:opacity 1s ease-in-out;pointer-events:none;font-family:'Pinyon Script',cursive;font-size:30px;line-height:1;color:#7a1f2b;white-space:nowrap">you are here</div>
@@ -92,22 +119,101 @@ a:hover{color:#1b1f2a}
     <sc-if value="{{ roomy }}" hint-placeholder-val="{{ true }}"><div style="margin-top:10px;font-variant-caps:all-small-caps;letter-spacing:.08em;font-size:14px;color:#6b6f78">from the words <span style="font-variant-caps:normal;letter-spacing:0;font-style:italic;color:#1b1f2a;font-size:15.5px">{{ sourceWords }}</span></div></sc-if>
   </aside>
 
+  <aside role="region" aria-label="People found" aria-live="polite" style="position:absolute;left:{{ cardLeft }};right:{{ cardRight }};top:{{ cardTop }};bottom:{{ cardBottom }};width:{{ cardWidth }};max-height:{{ cardMaxH }};overflow:auto;box-sizing:border-box;translate:{{ peopleTranslate }};opacity:{{ peopleOpacity }};pointer-events:{{ peopleEvents }};transition:opacity .6s ease-in-out, translate 1s ease-in-out;background:#fffdf9;border:1px solid #d9d4c9;box-shadow:0 22px 44px -28px rgba(60,48,30,.35);padding:24px 30px 18px">
+    <div style="display:flex;align-items:center;gap:12px;font-variant-caps:all-small-caps;letter-spacing:.12em;font-size:14px;color:#6b6f78">
+      <span>the thread leads to these lives</span>
+      <span style="flex:1;height:1px;background:#d9d4c9"></span>
+    </div>
+    <sc-if value="{{ noPeople }}" hint-placeholder-val="{{ false }}">
+      <div style="padding:26px 4px 12px;text-align:center">
+        <div style="font-family:'Cormorant Garamond',serif;font-style:italic;font-size:30px;color:#1b1f2a">No person found</div>
+        <div style="margin-top:6px;font-size:18px;color:#6b6f78">The thread went cold. Try other words: a place, a field, an era.</div>
+      </div>
+    </sc-if>
+    <div style="margin-top:8px;display:flex;flex-direction:column">
+      <sc-for list="{{ people }}" as="p" hint-placeholder-count="0">
+        <button onClick="{{ p.pick }}" title="{{ p.tip }}" style="display:grid;grid-template-columns:40px 64px minmax(0,1fr);gap:14px;align-items:center;width:100%;text-align:left;background:none;border:0;border-top:1px solid #ece7de;padding:10px 6px;font:inherit;color:#1b1f2a;cursor:pointer;transition:background .18s ease;background:{{ p.rowBg }}" style-hover="background:#f5efe4">
+          <span style="font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:500;font-size:40px;line-height:1;text-align:center;color:#7a1f2b">{{ p.n }}</span>
+          <span style="display:block;width:64px;height:64px;border:1px solid #d9d4c9;background:{{ p.bg }};filter:sepia(.08)"></span>
+          <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+            <span style="font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:500;font-size:25px;line-height:1.1">{{ p.title }}</span>
+            <span style="font-variant-caps:all-small-caps;letter-spacing:.06em;font-size:16px;line-height:1.25;color:#6b6f78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ p.description }}</span>
+            <sc-if value="{{ p.busy }}" hint-placeholder-val="{{ false }}">
+              <span role="status" style="display:flex;align-items:center;gap:8px;margin-top:3px;font-style:italic;font-size:16px;color:#7a1f2b"><span style="width:13px;height:13px;box-sizing:border-box;border:2px solid #dcc6c3;border-top-color:#7a1f2b;border-radius:50%;animation:kSpin .8s linear infinite"></span>reading the article…</span>
+            </sc-if>
+          </span>
+        </button>
+      </sc-for>
+    </div>
+    <sc-if value="{{ hasPeople }}" hint-placeholder-val="{{ false }}">
+      <div style="margin-top:6px;padding-top:10px;border-top:1px solid #d9d4c9;font-size:15px;color:#6b6f78">Say <em style="color:#1b1f2a">“number two”</em> or click a name · <em style="color:#1b1f2a">“new search”</em> to look for someone else.</div>
+    </sc-if>
+  </aside>
+
+  <aside role="region" aria-label="Conversation" style="position:absolute;left:{{ cardLeft }};right:{{ cardRight }};top:{{ cardTop }};bottom:{{ cardBottom }};width:{{ cardWidth }};height:{{ cardMaxH }};box-sizing:border-box;display:flex;flex-direction:column;translate:{{ personTranslate }};opacity:{{ personOpacity }};pointer-events:{{ personEvents }};transition:opacity .6s ease-in-out, translate 1s ease-in-out;background:#fffdf9;border:1px solid #d9d4c9;box-shadow:0 22px 44px -28px rgba(60,48,30,.35);padding:22px 30px 16px">
+    <div style="display:flex;align-items:center;gap:14px;font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:15px">
+      <button onClick="{{ goBack }}" style="padding:5px 14px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">← back to the five</button>
+      <button onClick="{{ newSearch }}" style="padding:5px 14px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">new search</button>
+      <span style="flex:1;height:1px;background:#d9d4c9"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:18px;align-items:start;margin-top:14px">
+      <div style="width:96px;height:96px;border:1px solid #d9d4c9;background:{{ personBg }};filter:sepia(.08)"></div>
+      <div style="min-width:0">
+        <h2 style="margin:0;font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:500;font-size:36px;line-height:1.05;color:#1b1f2a;text-wrap:balance">{{ who.title }}</h2>
+        <div style="margin-top:4px;font-variant-caps:all-small-caps;letter-spacing:.06em;font-size:17px;line-height:1.3;color:#6b6f78">{{ who.description }}</div>
+        <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:15.5px;color:#4a4e57;font-variant-numeric:oldstyle-nums">
+          <span>{{ whoMeta }}</span>
+          <a href="{{ who.url }}" target="_blank" rel="noopener" style="font-variant-caps:all-small-caps;letter-spacing:.1em;color:#7a1f2b;text-decoration:none;border-bottom:1px solid #dcc6c3">Wikipedia →</a>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:10px;font-size:13.5px;line-height:1.4;color:#6b6f78"><span style="font-variant-caps:all-small-caps;letter-spacing:.08em;color:#1b1f2a">voice · {{ voiceLabel }}</span> — Synthetic voice chosen to fit, not the real person's voice. Content from Wikipedia.</div>
+    <div ref="{{ chatRef }}" aria-live="polite" style="flex:1;min-height:80px;overflow:auto;margin-top:10px;padding:12px 2px 6px;border-top:1px solid #d9d4c9;display:flex;flex-direction:column;gap:10px">
+      <sc-for list="{{ chat }}" as="m" hint-placeholder-count="0">
+        <sc-if value="{{ m.isUser }}" hint-placeholder-val="{{ false }}">
+          <div style="align-self:flex-end;max-width:80%;background:#f1ebdf;border-radius:12px 12px 2px 12px;padding:7px 13px;font-size:17.5px;line-height:1.4;font-style:italic;color:#1b1f2a">{{ m.text }}</div>
+        </sc-if>
+        <sc-if value="{{ m.isPerson }}" hint-placeholder-val="{{ false }}">
+          <div style="align-self:flex-start;max-width:88%;background:#fff;border:1px solid #e3ddd1;border-radius:12px 12px 12px 2px;padding:8px 14px;font-size:18px;line-height:1.5;color:#1b1f2a;text-wrap:pretty;font-variant-numeric:oldstyle-nums">{{ m.text }}<sc-if value="{{ m.speaking }}" hint-placeholder-val="{{ false }}"><span aria-label="speaking" style="display:inline-flex;align-items:center;gap:2px;height:14px;margin-left:8px;vertical-align:-1px"><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out infinite"></span><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out .15s infinite"></span><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out .3s infinite"></span><span style="width:3px;height:14px;background:#7a1f2b;border-radius:2px;animation:kBar .9s ease-in-out .45s infinite"></span></span></sc-if></div>
+        </sc-if>
+        <sc-if value="{{ m.hasLink }}" hint-placeholder-val="{{ false }}">
+          <a href="{{ m.linkUrl }}" target="_blank" rel="noopener" title="Open on Wikipedia" style="align-self:flex-start;max-width:88%;margin-top:-4px;display:flex;gap:12px;align-items:center;padding:8px 14px 8px 8px;background:#fffdf9;border:1px solid #e3ddd1;border-left:3px solid #7a1f2b;border-radius:8px;text-decoration:none;color:#1b1f2a;transition:background .18s ease" style-hover="background:#f5f1ea">
+            <span style="flex:none;width:52px;height:52px;border:1px solid #e3ddd1;background:{{ m.linkBg }};filter:sepia(.08)"></span>
+            <span style="display:flex;flex-direction:column;gap:1px;min-width:0">
+              <span style="font-size:17.5px;font-style:italic;line-height:1.25">{{ m.linkTitle }}</span>
+              <span style="font-size:14.5px;line-height:1.35;color:#6b6f78">{{ m.linkDesc }}</span>
+              <span style="font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:14.5px;color:#7a1f2b">Read on Wikipedia →</span>
+            </span>
+          </a>
+        </sc-if>
+        <sc-if value="{{ m.isOp }}" hint-placeholder-val="{{ false }}">
+          <div style="align-self:center;max-width:90%;text-align:center;font-variant-caps:all-small-caps;letter-spacing:.08em;font-size:14.5px;color:#6b6f78">{{ m.text }}</div>
+        </sc-if>
+      </sc-for>
+      <sc-if value="{{ isTyping }}" hint-placeholder-val="{{ false }}">
+        <div role="status" aria-label="typing" style="align-self:flex-start;background:#fff;border:1px solid #e3ddd1;border-radius:12px 12px 12px 2px;padding:10px 16px;display:flex;gap:5px"><span style="width:7px;height:7px;border-radius:50%;background:#7a1f2b;animation:kDot 1.2s ease-in-out infinite"></span><span style="width:7px;height:7px;border-radius:50%;background:#7a1f2b;animation:kDot 1.2s ease-in-out .2s infinite"></span><span style="width:7px;height:7px;border-radius:50%;background:#7a1f2b;animation:kDot 1.2s ease-in-out .4s infinite"></span></div>
+      </sc-if>
+    </div>
+  </aside>
+
+  <div role="alert" style="position:absolute;left:50%;top:{{ errTop }};translate:-50% 0;opacity:{{ errOpacity }};transition:opacity .4s ease-in-out;pointer-events:none;z-index:30;background:#7a1f2b;color:#fffdf9;border-radius:6px;padding:7px 16px;font-size:16px;box-shadow:0 4px 14px rgba(122,31,43,.32);max-width:60vw">{{ errText }}</div>
+
   <div style="position:absolute;left:32px;bottom:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:15px;color:#6b6f78;z-index:20;pointer-events:auto">
     <sc-if value="{{ isPaused }}" hint-placeholder-val="{{ false }}">
       <button onClick="{{ togglePause }}" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#7a1f2b;border:1.5px solid #7a1f2b;border-radius:6px;box-shadow:0 4px 14px rgba(122,31,43,.32);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#fffdf9;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#5e141e;border-color:#5e141e">
         <span style="font-size:13px">▶</span>
-        <span>Resume Listening</span>
+        <span>{{ resumeLabel }}</span>
       </button>
     </sc-if>
     <sc-if value="{{ notPaused }}" hint-placeholder-val="{{ true }}">
       <button onClick="{{ togglePause }}" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #7a1f2b;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#7a1f2b;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#7a1f2b;color:#fffdf9">
         <span style="font-size:13px">⏸</span>
-        <span>Pause Listening</span>
+        <span>{{ pauseLabelBtn }}</span>
       </button>
     </sc-if>
-    <button onClick="{{ handleStop }}" title="Stop and reveal current article" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">
+    <button onClick="{{ handleStop }}" title="{{ stopTitle }}" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">
       <span style="font-size:12px">⏹</span>
-      <span>Stop &amp; Reveal</span>
+      <span>{{ stopLabel }}</span>
     </button>
     <span style="white-space:nowrap;font-size:13.5px;color:#6b6f78">
       <kbd style="font-family:inherit;border:1px solid #d9d4c9;padding:2px 7px;border-radius:3px;background:#fff;color:#1b1f2a;box-shadow:0 1px 2px rgba(0,0,0,.06)">space</kbd> {{ pauseVerb }}
@@ -123,31 +229,54 @@ a:hover{color:#1b1f2a}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;quality&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;balanced&quot;,&quot;high&quot;],&quot;default&quot;:&quot;balanced&quot;,&quot;tsType&quot;:&quot;'light'|'balanced'|'high'&quot;,&quot;section&quot;:&quot;Rendering&quot;},&quot;accent&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;gold leaf&quot;,&quot;oxblood&quot;],&quot;default&quot;:&quot;gold leaf&quot;,&quot;tsType&quot;:&quot;'gold leaf'|'oxblood'&quot;,&quot;section&quot;:&quot;Highlight&quot;},&quot;slotFlourish&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Highlight&quot;}}">
 class Component extends DCLogic {
-  state = { status: 'connecting', finals: [], partial: '', article: null, also: [], words: [], revealed: false, swapping: false, paused: false, session: 0, vw: 1200, vh: 800, layout: null };
-  hostRef = React.createRef(); grainRef = React.createRef(); hereRef = React.createRef();
+  state = { status: 'connecting', finals: [], partial: '', article: null, also: [], words: [], revealed: false, swapping: false, paused: false, session: 0, vw: 1200, vh: 800, layout: null,
+    mode: 'keyword', people: null, person: null, voice: '', chat: [], qPartial: '', srvState: '', searching: false, picking: null, thinking: false, playing: false, lat: {}, hint: '', err: '' };
+  hostRef = React.createRef(); grainRef = React.createRef(); hereRef = React.createRef(); chatRef = React.createRef();
+  ended = true; pendingPeople = null; auds = [];
   alsoRef0 = React.createRef(); alsoRef1 = React.createRef();
   thumbRef = el => { this.thumbEl = el; this.syncThumb(); };
   syncThumb() { const el = this.thumbEl, src = this.state.article && this.state.article.thumbnail; if (el && src && el.getAttribute('src') !== src) el.setAttribute('src', src); }
   pending = null; summaries = {}; cardCache = {};
   demo = { active: false, t: 0, idx: 0, fired: 0, tl: null };
 
+  // Demo mode: scripted replays of the real flow (keywords -> search -> the five -> "number one" -> bio -> one question).
+  // Starts when the server can't be reached, or on purpose with ?demo. No sound; portraits come from Wikipedia when online.
   sessions = [
-    { words: ['napoleon', 'war', 'russia', 'winter'],
-      interim: { 1: { title: 'Napoleonic Wars' }, 2: { title: 'French invasion of Russia' } },
-      article: { title: 'French invasion of Russia', url: 'https://en.wikipedia.org/wiki/French_invasion_of_Russia', description: '1812 campaign of the Napoleonic Wars',
-        extract: 'The French invasion of Russia, known in Russia as the Patriotic War of 1812, was launched by Napoleon to compel the Russian Empire back into the Continental Blockade of Britain. Some 600,000 men crossed the Neman in June; after the burning of Moscow and an early, bitter winter, fewer than a fifth came home.',
-        thumbnail: '', parts: { rel: 0.57, cov: 1.0, int: 0.90 }, also: ['French occupation of Moscow', 'Attrition warfare against Napoleon'] } },
-    { words: ['volcano', 'iceland', 'cave', 'music'],
-      interim: { 1: { title: 'Eyjafjallajökull' }, 2: { title: 'Þríhnúkagígur' } },
-      article: { title: 'Þríhnúkagígur', url: 'https://en.wikipedia.org/wiki/%C3%9Er%C3%ADhn%C3%BAkag%C3%ADgur', description: 'Dormant volcano in southwest Iceland',
-        extract: 'Þríhnúkagígur is a dormant volcano near Reykjavík whose magma chamber, unusually, never refilled after its last eruption some four thousand years ago. Visitors descend 120 metres by an open window-cleaner’s lift into the vast chamber, whose resonant walls have drawn musicians to perform inside the mountain.',
-        thumbnail: '', parts: { rel: 0.61, cov: 0.75, int: 0.94 }, also: ['Eyjafjallajökull', 'Lava tube'] } },
-    { words: ['shark', 'ocean', 'horror', 'film'],
-      interim: { 1: { title: 'Great white shark' }, 2: { title: 'Jaws (film)' } },
-      article: { title: 'Monster Shark', url: 'https://en.wikipedia.org/wiki/Monster_Shark', description: '1984 Italian science-fiction horror film',
-        extract: 'Monster Shark, released in Italy as Shark: Rosso nell’oceano and elsewhere as Devil Fish, is a 1984 science-fiction horror film directed by Lamberto Bava. A marine biologist and a dolphin trainer investigate mutilated bodies off the Florida coast and uncover a creature engineered to be part shark, part octopus.',
-        thumbnail: '', parts: { rel: 0.52, cov: 1.0, int: 0.97 }, also: ['Jaws (film)', 'Sharksploitation'] } }
+    { words: ['physicist', 'relativity'],
+      people: [{ title: 'Albert Einstein', description: 'German-born physicist (1879–1955)' },
+        { title: 'Hendrik Lorentz', description: 'Dutch physicist (1853–1928)' },
+        { title: 'Arthur Eddington', description: 'English astronomer and physicist (1882–1944)' },
+        { title: 'Hermann Minkowski', description: 'German mathematician (1864–1909)' },
+        { title: 'Max Planck', description: 'German theoretical physicist (1858–1947)' }],
+      facts: { gender: 'male', citizenship: 'Switzerland', born: 1879, died: 1955 }, voice: 'American male (ryan)',
+      bio: "I'm Albert Einstein, a theoretical physicist born in Ulm in 1879. I gave the world the theory of relativity, and I won the 1921 Nobel Prize in Physics. What would you like to know about me?",
+      q: 'why did you win the nobel prize',
+      a: 'Not for relativity, surprisingly. The committee honoured my explanation of the photoelectric effect: the idea that light comes in small packets of energy.',
+      link: { title: 'Photoelectric effect', description: 'Emission of electrons when light hits a material', url: 'https://en.wikipedia.org/wiki/Photoelectric_effect' } },
+    { words: ['painter', 'sunflowers'],
+      people: [{ title: 'Vincent van Gogh', description: 'Dutch painter (1853–1890)' },
+        { title: 'Paul Gauguin', description: 'French painter (1848–1903)' },
+        { title: 'Theo van Gogh (art dealer)', description: 'Dutch art dealer (1857–1891)' },
+        { title: 'Johanna van Gogh-Bonger', description: 'Dutch art collector and translator (1862–1925)' },
+        { title: 'Émile Bernard', description: 'French painter (1868–1941)' }],
+      facts: { gender: 'male', citizenship: 'Netherlands', born: 1853, died: 1890 }, voice: 'American male (joe)',
+      bio: "I'm Vincent van Gogh, a Dutch painter born in 1853. In little more than ten years I made about two thousand artworks, among them my Sunflowers and The Starry Night, yet I sold almost nothing while I lived. What would you like to know about me?",
+      q: 'where did you paint the starry night',
+      a: 'In June 1889, at the asylum in Saint-Rémy-de-Provence. The view came from the window of my room, though I painted the village partly from memory.',
+      link: { title: 'Saint-Rémy-de-Provence', description: 'Commune in Bouches-du-Rhône, France', url: 'https://en.wikipedia.org/wiki/Saint-R%C3%A9my-de-Provence' } },
+    { words: ['chemist', 'radium'],
+      people: [{ title: 'Marie Curie', description: 'Polish and French physicist and chemist (1867–1934)' },
+        { title: 'Pierre Curie', description: 'French physicist (1859–1906)' },
+        { title: 'Irène Joliot-Curie', description: 'French chemist (1897–1956)' },
+        { title: 'Ernest Rutherford', description: 'New Zealand-born physicist (1871–1937)' },
+        { title: 'Frederick Soddy', description: 'English radiochemist (1877–1956)' }],
+      facts: { gender: 'female', citizenship: 'France', born: 1867, died: 1934 }, voice: 'American female (amy)',
+      bio: "I'm Marie Curie, born Maria Skłodowska in Warsaw in 1867. With my husband Pierre I discovered polonium and radium, and I am the only person to win Nobel Prizes in two sciences, physics and chemistry. What would you like to know about me?",
+      q: 'why did you name it polonium',
+      a: 'I named it after my homeland, Poland, which then had no state of its own; it was divided among Russia, Prussia and Austria. I hoped the name would draw attention to its fate.',
+      link: { title: 'Polonium', description: 'Chemical element with atomic number 84', url: 'https://en.wikipedia.org/wiki/Polonium' } }
   ];
+  thumbs = {};
 
   componentDidMount() {
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -159,38 +288,54 @@ class Component extends DCLogic {
       if (e.code !== 'Space') return;
       const tag = (document.activeElement && document.activeElement.tagName) || '';
       if (/INPUT|TEXTAREA/.test(tag)) return;
-      e.preventDefault(); this.togglePause();
+      e.preventDefault();
+      if (this.demo.active) { if (e.type === 'keydown' && !e.repeat) this.togglePause(); return; }
+      if (e.type === 'keydown') { if (!e.repeat) this.setPtt(true); } else this.setPtt(false);
     };
-    window.addEventListener('keydown', this.onKey);
+    window.addEventListener('keydown', this.onKey); window.addEventListener('keyup', this.onKey);
+    window.addEventListener('blur', () => this.setPtt(false));
     window.kurious = { handleEvent: m => this.handleEvent(m) };
     let last = performance.now();
     const loop = now => { if (this.dead) return; const dt = Math.min(0.1, (now - last) / 1000); last = now; this.tickDemo(dt); this.raf = requestAnimationFrame(loop); };
     this.raf = requestAnimationFrame(loop);
     this.initScene().catch(err => console.warn('[kurious] scene failed', err));
-    this.connect();
+    if (new URLSearchParams(location.search).has('demo')) this.startDemo(); else this.connect();  // ?demo: the scripted demo on purpose
   }
   componentWillUnmount() {
     this.dead = true; cancelAnimationFrame(this.raf);
-    window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKey);
-    if (this.ws) this.ws.close(); if (this.sceneApi) this.sceneApi.dispose();
+    window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKey); window.removeEventListener('keyup', this.onKey);
+    if (this.ws) this.ws.close(); if (this.sceneApi) this.sceneApi.dispose(); if (this.mic) this.mic.ctx.close();
   }
   componentDidUpdate(pp) {
     this.syncThumb();
+    const c = this.chatRef.current, s = this.state;
+    if (c && (this.seenChat !== s.chat || this.seenQ !== s.qPartial || this.seenT !== s.thinking)) { this.seenChat = s.chat; this.seenQ = s.qPartial; this.seenT = s.thinking; c.scrollTop = c.scrollHeight; }
     const S = this.sceneApi; if (!S) return;
+    S.setBusy(s.searching && !s.people);
+    const side = !!(this.state.people || this.state.person);  // globe steps aside for the people / person panel
+    if (side !== !!this.sideOn) { this.sideOn = side; S.setSide(side); }
     if (pp.accent !== this.props.accent) S.setAccent(this.props.accent);
     if (pp.quality !== this.props.quality) S.setQuality(this.props.quality);
   }
 
   // ─────────────────────────────────────────────────────────────
   //  EVENT CONTRACT — the only entry point for the backend.
-  //  partial · query · article · stopped · listening
-  //  (also exposed as window.kurious.handleEvent)
+  //  partial · query · article · stopped · listening · paused · mode
+  //  people · person · chat · state · latency · error · audio_start/end
+  //  (binary audio frames go to audioFrame; also exposed as window.kurious.handleEvent)
   // ─────────────────────────────────────────────────────────────
   handleEvent(msg) {
     if (!msg || !msg.type) return;
     const S = this.sceneApi;
     switch (msg.type) {
       case 'partial': {
+        if (this.state.mode === 'question') {  // the question shows live under the globe too, like keywords at home
+          const q = String(msg.text || ''), prevQ = this.state.qPartial || '';
+          if (S && q !== prevQ) S.impulse(Math.min(1, Math.abs(q.length - prevQ.length) / 10 + 0.1));
+          this.setState({ qPartial: q, partial: q, finals: [] });
+          break;
+        }
+        this.ended = false;
         if (this.state.revealed || this.state.article) this.release();
         const prev = this.state.partial || '', next = String(msg.text || '');
         let i = 0; while (i < prev.length && i < next.length && prev[i] === next[i]) i++;
@@ -207,18 +352,106 @@ class Component extends DCLogic {
         this.pending = msg; this.prefetch(msg.title);
         break;
       case 'stopped':
-        this.setState({ paused: true });
+        this.ended = true;
         if (this.pending) this.reveal(this.pending);
+        if (this.pendingPeople) this.setState({ people: this.pendingPeople });
         break;
       case 'listening':
-        this.release(); this.pending = null;
-        this.setState({ finals: [], partial: '', paused: false });
+        this.release(); this.pending = null; this.pendingPeople = null; this.ended = false;
+        this.setState({ finals: [], partial: '', people: null, person: null, chat: [], qPartial: '', mode: 'keyword', hint: '', lat: {}, searching: false, picking: null, thinking: false });
         break;
       case 'paused':
         this.setState({ paused: !!msg.paused });
         break;
+      case 'people':  // shown once the utterance has ended, like the article reveal
+        this.pendingPeople = (Array.isArray(msg.items) ? msg.items : []).slice(0, 5);
+        this.setState({ searching: false, picking: null });
+        if (this.ended) this.setState({ people: this.pendingPeople });
+        break;
+      case 'person':
+        this.setState({ person: msg.person || {}, voice: String(msg.voice || ''), chat: [], qPartial: '', mode: 'question', hint: '', finals: [], partial: '', picking: null, searching: false });
+        break;
+      case 'chat': {
+        const m = { role: msg.role, text: String(msg.text || '') };
+        if (m.role === 'operator' && !this.state.person) { this.setState({ hint: m.text }); break; }
+        this.setState(s => m.role === 'user'  // the asked question stays under the globe until the next one
+          ? { chat: s.chat.concat(m), qPartial: '', lat: {}, finals: m.text.split(/\s+/).filter(Boolean), partial: '' }
+          : { chat: s.chat.concat(m), thinking: false });
+        break;
+      }
+      case 'link': {  // Wikipedia card for an answer, arrives while it is spoken; attach it to that answer
+        const l = msg.link || {};
+        this.setState(s => {
+          const i = s.chat.map(m => m.role === 'person' && m.text === msg.text).lastIndexOf(true);
+          return i < 0 ? {} : { chat: s.chat.map((m, j) => j === i ? { ...m, link: l } : m) };
+        });
+        break;
+      }
+      case 'mode':
+        if (msg.mode === 'keyword') { this.stopAudio(); this.setState({ mode: 'keyword', person: null, chat: [], qPartial: '', finals: [], partial: '', picking: null, thinking: false }); }
+        else this.setState({ mode: msg.mode, hint: '', picking: msg.command === 'pick' && !this.state.person ? msg.index : this.state.picking });
+        break;
+      case 'state':
+        this.setState(s => ({ srvState: String(msg.value || ''), searching: s.searching || msg.value === 'searching', thinking: s.thinking || msg.value === 'thinking' }));  // cleared by the event that ends the wait, not by idle
+        break;
+      case 'latency':
+        this.setState(s => ({ lat: { ...s.lat, [msg.stage]: msg.ms } }));
+        break;
+      case 'error':
+        this.setState({ err: String(msg.message || 'Something went wrong'), searching: false, picking: null, thinking: false });
+        clearTimeout(this.errT); this.errT = setTimeout(() => this.setState({ err: '' }), 4000);
+        break;
+      case 'audio_start': this.audioStart(); break;
+      case 'audio_end': this.audioEnd(); break;
     }
   }
+
+  // ── spoken audio: each binary frame is one WAV sentence, played back to back ──
+  outCtx() {
+    if (!this.out) this.out = new AudioContext();
+    if (this.out.state === 'suspended') this.out.resume();
+    return this.out;
+  }
+  audioStart() {
+    const ctx = this.outCtx(), prev = this.auds[this.auds.length - 1];
+    // a new utterance queues behind any still playing
+    this.setState({ playing: true });
+    this.auds.push({ at: prev ? prev.at : 0, chain: prev ? prev.chain : Promise.resolve(), srcs: [], pending: 0, ended: false, ctx });
+  }
+  audioFrame(buf) {
+    const a = this.auds[this.auds.length - 1];
+    if (!a || a.ended) return;  // no audio_start (or after barge-in): drop
+    a.pending++;
+    const dec = a.ctx.decodeAudioData(buf).catch(err => { console.warn('[kurious] bad audio frame', err); return null; });
+    a.chain = a.chain.then(() => dec).then(b => {
+      a.pending--;
+      if (b && this.auds.includes(a)) {
+        const src = a.ctx.createBufferSource(); src.buffer = b; src.connect(a.ctx.destination);
+        const t = Math.max(a.ctx.currentTime + 0.03, a.at); src.start(t); a.at = t + b.duration;
+        a.srcs.push(src); src.onended = () => { a.srcs = a.srcs.filter(x => x !== src); this.audioCheck(a); };
+      }
+      this.audioCheck(a);
+    });
+  }
+  audioEnd() {
+    const a = this.auds[this.auds.length - 1];
+    if (!a || a.ended) return;
+    a.ended = true; this.audioCheck(a);
+  }
+  audioCheck(a) {
+    if (!a.ended || a.pending || a.srcs.length || !this.auds.includes(a)) return;
+    this.auds = this.auds.filter(x => x !== a);
+    if (!this.auds.length) this.setState({ playing: false });
+    this.send({ type: 'playback_done' });
+  }
+  stopAudio() {  // barge-in: silence everything now and tell the server
+    if (!this.auds.length) return;
+    this.auds.forEach(a => { a.ended = true; a.srcs.forEach(s => { s.onended = null; try { s.stop(); } catch (e) {} }); });
+    this.auds = [];
+    this.setState({ playing: false });
+    this.send({ type: 'playback_done' });
+  }
+  pick(i) { this.outCtx(); this.setState({ picking: i }); this.send({ type: 'pick', index: i }); }
   // ─────────────────────────────────────────────────────────────
 
   wikiUrl(t) { return 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(t || '').replace(/ /g, '_')); }
@@ -272,30 +505,47 @@ class Component extends DCLogic {
   connect() {
     if (this.ws) return;
     let ws;
-    try { ws = new WebSocket('ws://localhost:8765'); } catch (e) { this.startDemo(); return; }
+    const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + (location.host || 'localhost:8000') + '/ws';
+    try { ws = new WebSocket(url); } catch (e) { this.startDemo(); return; }
+    ws.binaryType = 'arraybuffer';  // server binary frames are WAV audio
     this.ws = ws; let opened = false;
     const fallback = setTimeout(() => { if (!opened) this.startDemo(); }, 1500);
-    ws.onopen = () => { opened = true; clearTimeout(fallback); this.demo.active = false; this.setState({ status: 'live', paused: false }); this.handleEvent({ type: 'listening' }); };
-    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } this.handleEvent(m); };
+    ws.onopen = () => { opened = true; clearTimeout(fallback); this.demo.active = false; this.setState({ status: 'live' }); this.handleEvent({ type: 'listening' }); };
+    ws.onmessage = e => { if (typeof e.data !== 'string') { this.audioFrame(e.data); return; } let m; try { m = JSON.parse(e.data); } catch (err) { return; } this.handleEvent(m); };
     ws.onerror = () => {};
     ws.onclose = () => { clearTimeout(fallback); this.ws = null; if (this.dead) return; if (opened) this.handleEvent({ type: 'listening' }); this.startDemo(); };
   }
 
-  buildTimeline(s) {
-    let seed = 11 + s.words.length * 7 + s.words[0].length;
-    const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    const ev = [[0, { type: 'listening' }]]; let t = 700;
-    s.words.forEach((w, wi) => {
-      const base = s.words.slice(0, wi).join(' ') + (wi ? ' ' : '');
-      const cuts = [...new Set([Math.min(2, w.length), Math.ceil(w.length * 0.6), w.length])];
-      cuts.forEach(n => { t += 170 + r() * 170; ev.push([t, { type: 'partial', text: base + w.slice(0, n) }]); });
-      t += 240; ev.push([t, { type: 'query', words: s.words.slice(0, wi + 1), new: w }]);
-      if (s.interim[wi]) { t += 120; ev.push([t, Object.assign({ type: 'article' }, s.interim[wi])]); }
-      t += 140;
+  buildTimeline(s) {  // the messages the server sends for one session, in its order
+    const ev = []; let t = 0;
+    const at = (dt, m) => { t += dt; ev.push([t, m]); };
+    const say = (text, keywords) => text.split(' ').forEach((w, i, all) => {  // live partial word by word
+      at(380, { type: 'partial', text: all.slice(0, i + 1).join(' ') });
+      if (keywords && i < s.words.length) at(200, { type: 'query', words: s.words.slice(0, i + 1), new: w });
     });
-    t += 220; ev.push([t, Object.assign({ type: 'article' }, s.article)]);
-    t += 650; ev.push([t, { type: 'stopped' }]);
-    return { events: ev, length: 15000 };
+    const speak = text => {  // ~3 words a second, shown with the sound wave
+      at(0, { type: 'state', value: 'speaking' }); at(0, { type: 'playing', on: true });
+      at(900 + text.split(' ').length * 330, { type: 'playing', on: false }); at(0, { type: 'state', value: 'idle' });
+    };
+    const found = 'I found five people. Say a number from one to five, or say new search.';
+    at(0, { type: 'listening' }); at(400, { type: 'state', value: 'listening' });
+    say(s.words.concat('search').join(' '), true);
+    at(0, { type: 'state', value: 'searching' });
+    at(1500, { type: 'latency', stage: 'search', ms: 1460 }); at(0, { type: 'people', items: s.people }); at(0, { type: 'stopped' });
+    at(0, { type: 'chat', role: 'operator', text: found }); speak(found);
+    at(800, { type: 'state', value: 'listening' }); say('number one');
+    at(500, { type: 'mode', mode: 'question', command: 'pick', index: 0 }); at(0, { type: 'state', value: 'thinking' });
+    at(1200, { type: 'person', person: { ...s.people[0], facts: s.facts }, voice: s.voice });
+    at(1300, { type: 'latency', stage: 'llm', ms: 1280 }); at(0, { type: 'chat', role: 'person', text: s.bio }); speak(s.bio);
+    at(900, { type: 'state', value: 'listening' }); say(s.q);
+    at(600, { type: 'chat', role: 'user', text: s.q }); at(0, { type: 'state', value: 'thinking' });
+    at(1400, { type: 'latency', stage: 'llm', ms: 1350 }); at(0, { type: 'chat', role: 'person', text: s.a });
+    if (s.link) at(0, { type: 'link', text: s.a, link: s.link }); speak(s.a);  // the card arrives as the answer is spoken
+    return { events: ev, length: t + 4000 };
+  }
+  withThumbs(m) {  // portraits fetched from Wikipedia while the session plays
+    const th = p => ({ ...p, thumbnail: p.thumbnail || this.thumbs[p.title] || '' });
+    return m.type === 'people' ? { ...m, items: m.items.map(th) } : m.type === 'person' ? { ...m, person: th(m.person) } : m.type === 'link' ? { ...m, link: th(m.link) } : m;
   }
   startDemo() {
     if (this.demo.active || this.dead) return;
@@ -304,26 +554,56 @@ class Component extends DCLogic {
   }
   loadSession(i) {
     const d = this.demo; d.idx = i; d.tl = this.buildTimeline(this.sessions[i]); d.t = 0; d.fired = 0;
-    this.setState({ session: i, paused: false });
+    this.sessions[i].people.concat(this.sessions[i].link || []).forEach(p => this.prefetch(p.title).then(j => { if (j && j.thumbnail) this.thumbs[p.title] = j.thumbnail.source; }));
+    this.setState({ session: i, paused: false, playing: false });
   }
   tickDemo(dt) {
     const d = this.demo;
     if (!d.active || !d.tl || this.state.paused) return;
     d.t += dt * 1000;
     const ev = d.tl.events;
-    while (d.fired < ev.length && ev[d.fired][0] <= d.t) this.handleEvent(ev[d.fired++][1]);
+    while (d.fired < ev.length && ev[d.fired][0] <= d.t) {
+      const m = ev[d.fired++][1];
+      if (m.type === 'playing') this.setState({ playing: m.on }); else this.handleEvent(this.withThumbs(m));
+    }
     if (d.t >= d.tl.length) this.loadSession((d.idx + 1) % this.sessions.length);
   }
-  sendCmd(action) {
-    if (this.ws && this.ws.readyState === 1) {
-      this.ws.send(JSON.stringify({ action }));
+  send(msg) {
+    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
+  }
+  // Browser mic -> 16 kHz int16 PCM (mic-worklet.js) -> binary WebSocket frames.
+  // Started on the first key press / click, since browsers only allow audio after a user gesture.
+  // The server decides what to decode (push-to-talk held or always-listening on).
+  async startMic() {
+    if (this.mic) { if (this.mic.ctx.state === 'suspended') this.mic.ctx.resume(); return; }
+    this.mic = {};
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+      const ctx = new AudioContext();
+      await ctx.audioWorklet.addModule('./mic-worklet.js');
+      const node = new AudioWorkletNode(ctx, 'mic-16k');
+      node.port.onmessage = e => { if (this.ws && this.ws.readyState === 1) this.ws.send(e.data); };
+      ctx.createMediaStreamSource(stream).connect(node);
+      node.connect(ctx.destination);  // outputs silence; keeps the node pulled by the audio graph
+      this.mic = { ctx, stream, node };
+    } catch (err) {
+      this.mic = null;
+      console.warn('[kurious] microphone unavailable', err);
+      alert('Kurious needs microphone access to listen. Allow it in the browser and try again.');
     }
+  }
+  setPtt(down) {
+    if (this.demo.active || !!this.state.ptt === down) return;
+    if (down) { this.startMic(); this.stopAudio(); }
+    this.setState({ ptt: down });
+    this.send({ type: 'ptt', down });
   }
   togglePause() {
     if (this.demo.active) {
       this.setState(s => ({ paused: !s.paused }));
     } else {
-      this.sendCmd('toggle_pause');
+      if (this.state.paused) this.startMic();
+      this.send({ type: 'auto_listen', on: !!this.state.paused });
     }
   }
   handleStop() {
@@ -331,7 +611,7 @@ class Component extends DCLogic {
       if (this.pending) this.reveal(this.pending);
       this.setState({ paused: true });
     } else {
-      this.sendCmd('stop');
+      this.send({ type: 'stop' });
     }
   }
 
@@ -683,7 +963,8 @@ class Component extends DCLogic {
     renderer.setAnimationLoop(() => {
       const dt = Math.min(0.05, clock.getDelta()); st.time += dt; const T = st.time;
       if (st.mode === 'free') {
-        st.yawV = DRIFT + (st.yawV - DRIFT) * Math.exp(-1.25 * dt);
+        const drift = st.busy ? DRIFT * 6 : DRIFT;  // spins faster while searching
+        st.yawV = drift + (st.yawV - drift) * Math.exp(-1.25 * dt);
       } else {
         st.yawV += (3.2 * (st.target - st.yaw) - 3.58 * st.yawV) * dt;
         if (hl && hl.stage === 'settle') { st.settleT += dt; if ((Math.abs(st.target - st.yaw) < 0.006 && Math.abs(st.yawV) < 0.02) || st.settleT > 3.4) startLift(); }
@@ -715,7 +996,8 @@ class Component extends DCLogic {
 
     this.sceneApi = {
       impulse: m => { const k = reduced ? 0.15 : 1; st.yawV = Math.min(3.2, st.yawV + (0.35 + 1.5 * m) * k); st.pitchV += (rnd() * 2 - 1) * 0.5 * m * k; st.rollV += (rnd() * 2 - 1) * 0.35 * m * k; },
-      inkWord, reveal, release,
+      inkWord, reveal, release, setBusy: on => { st.busy = on; },
+      setSide: on => { st.revealedView = on; viewTargets(); emitLayout(); },
       swap: k => { if (hl) hl.pulse = st.time; orbs[k].pulse = st.time; },
       setAccent, setQuality: q => { renderer.setPixelRatio(dprFor(q)); resize(); },
       dispose: () => { renderer.setAnimationLoop(null); ro.disconnect(); cv.removeEventListener('click', onClick); cv.removeEventListener('pointermove', onMove); renderer.dispose(); cv.remove(); }
@@ -725,20 +1007,26 @@ class Component extends DCLogic {
   renderVals() {
     const s = this.state, narrow = s.vw < 820;
     const pw = s.partial.trim().split(/\s+/).filter(Boolean);
-    const tokens = s.finals.map(w => ({ text: w, final: true, partial: false }));
+    const searching = s.searching && !s.people;
+    const tokens = s.finals.map((w, i) => ({ text: w, final: true, partial: false, anim: searching ? 'kWave 1.4s ease-in-out ' + (i * 0.15) + 's infinite' : 'none' }));
     pw.slice(s.finals.length).forEach(w => tokens.push({ text: w, final: false, partial: true }));
     const a = s.article || { title: '', description: '', url: '', thumbnail: '', extract: '', parts: null };
     const ex = (a.extract || '').trim();
     const f = v => (v == null || isNaN(v)) ? '—' : Number(v).toFixed(2);
     const L = s.layout || { cx: s.vw / 2, lineY: s.vh * 0.8 };
     const blur = fn => e => { if (e && e.currentTarget) e.currentTarget.blur(); fn(); };
+    const personOn = !!s.person, peopleOn = !!s.people && !personOn, side = personOn || peopleOn;
+    const slide = on => narrow ? (on ? '0 0' : '0 105%') : (on ? '0 calc(-50% + 30px)' : '0 calc(-50% + 44px)');
+    const who = s.person || {}, facts = who.facts || {};
+    const stateLabel = { listening: 'listening', searching: 'searching…', thinking: 'thinking…', speaking: 'speaking' }[s.srvState] || '';
+    const latencyText = Object.keys(s.lat).map(k => k + ' ' + Math.round(s.lat[k]) + ' ms').join(' · ');
     return {
       thumbRef: this.thumbRef, grainRef: this.grainRef, hostRef: this.hostRef, hereRef: this.hereRef, alsoRef0: this.alsoRef0, alsoRef1: this.alsoRef1,
       isLive: s.status === 'live', isDemo: s.status === 'demo', isConnecting: s.status === 'connecting',
       isPaused: !!s.paused, notPaused: !s.paused,
       reconnect: blur(() => this.connect()),
-      tokens, showPrompt: tokens.length === 0 && !s.revealed,
-      lineLeft: L.cx + 'px', lineTop: L.lineY + 'px', lineWidth: narrow ? 'min(86vw,720px)' : Math.max(280, Math.min(720, 2 * (L.cx - 16))) + 'px', lineOpacity: (narrow && s.revealed) ? '0' : '1',
+      tokens, showPrompt: tokens.length === 0 && !s.revealed && !s.person,
+      lineLeft: L.cx + 'px', lineTop: L.lineY + 'px', lineWidth: narrow ? 'min(86vw,720px)' : Math.max(280, Math.min(720, 2 * (L.cx - 16))) + 'px', lineOpacity: (narrow && (s.revealed || side)) ? '0' : '1',
       art: a, hasThumb: !!a.thumbnail, noThumb: !a.thumbnail, thumbAlt: a.title ? 'Illustration for ' + a.title : '',
       dropCap: ex.slice(0, 1), extractRest: ex.slice(1),
       relS: f(a.parts && a.parts.rel), covS: f(a.parts && a.parts.cov), intS: f(a.parts && a.parts.int),
@@ -753,11 +1041,50 @@ class Component extends DCLogic {
       nextSession: blur(() => { if (!this.demo.active) this.startDemo(); this.loadSession((this.demo.idx + 1) % this.sessions.length); }),
       togglePause: blur(() => this.togglePause()),
       handleStop: blur(() => this.handleStop()),
-      pauseLabel: s.paused ? 'resume' : 'pause', pauseVerb: s.paused ? 'to resume' : 'to pause',
+      pauseLabel: s.paused ? 'resume' : 'pause',
+      pauseVerb: s.status !== 'live' ? (s.paused ? 'to resume' : 'to pause') : (s.ptt ? 'listening…' : (s.paused ? 'hold to talk' : 'hold to talk · always listening')),
+      resumeLabel: s.status === 'live' ? 'Always Listen' : 'Resume Listening', pauseLabelBtn: s.status === 'live' ? 'Stop Listening' : 'Pause Listening',
       // as many extract lines as the card can hold: card max height minus the fixed parts (header, title, chips, footnotes)
       clampLines: Math.max(4, Math.min(16, Math.floor(((narrow ? s.vh * 0.58 : s.vh - 130) - (s.vh >= 680 ? 400 : 320)) / 30))), roomy: s.vh >= 680,
-      sessionNo: ['i', 'ii', 'iii'][s.session] + ' of iii'
+      sessionNo: ['i', 'ii', 'iii'][s.session] + ' of iii',
+      // people · person · chat
+      chatRef: this.chatRef,
+      people: (s.people || []).map((p, i) => ({ n: i + 1, title: p.title || '', description: p.description || '', bg: this.portraitBg(p.thumbnail),
+        tip: 'Talk with ' + (p.title || 'this person'), pick: blur(() => this.pick(i)), busy: s.picking === i, rowBg: s.picking === i ? '#f5efe4' : 'none' })),
+      isSearching: searching, isTyping: personOn && s.thinking,
+      hasPeople: !!(s.people && s.people.length), noPeople: !!(s.people && !s.people.length),
+      peopleTranslate: slide(peopleOn), peopleOpacity: peopleOn ? '1' : '0', peopleEvents: peopleOn ? 'auto' : 'none',
+      personTranslate: slide(personOn), personOpacity: personOn ? '1' : '0', personEvents: personOn ? 'auto' : 'none',
+      who: { title: who.title || '', description: who.description || '', url: who.url || this.wikiUrl(who.title) },
+      personBg: this.portraitBg(who.thumbnail), whoMeta: [this.lifespan(facts), facts.citizenship].filter(Boolean).join(' · '),
+      voiceLabel: s.voice || 'synthetic',
+      chat: s.chat.map((m, i) => ({ text: m.text, isUser: m.role === 'user', isPerson: m.role === 'person', isOp: m.role !== 'user' && m.role !== 'person',
+        speaking: s.playing && m.role === 'person' && i === s.chat.length - 1,
+        hasLink: !!(m.link && m.link.title), linkTitle: m.link ? m.link.title : '', linkBg: this.portraitBg(m.link && m.link.thumbnail),
+        linkDesc: m.link ? m.link.description || String(m.link.extract || '').slice(0, 140) : '',
+        linkUrl: m.link ? (/^https:\/\/en\.wikipedia\.org\//.test(m.link.url) ? m.link.url : this.wikiUrl(m.link.title)) : '' })),
+      goBack: blur(() => this.send({ type: 'back' })), newSearch: blur(() => this.send({ type: 'new_search' })),
+      hint: s.hint, hasHint: !!s.hint && !s.person,
+      hasState: s.status !== 'connecting' && !!stateLabel, stateLabel,
+      hasLatency: !!latencyText, latencyText,
+      errText: s.err, errOpacity: s.err ? '1' : '0', errTop: narrow ? '150px' : '72px',
+      // voice guide: only the commands that work at the current step (find -> choose -> talk)
+      stopLabel: s.person ? 'Stop' : 'Stop & Search', stopTitle: s.person ? 'Stop listening; what you said is asked' : 'Stop listening and search the words heard so far',
+      guideOn: s.status !== 'connecting', guideTop: narrow ? '92px' : '26px', guideMaxW: narrow ? '94vw' : 'max(360px, calc(100vw - 640px))',
+      guideStep: personOn ? '3 · talk' : peopleOn && s.people.length ? '2 · choose' : '1 · find',
+      guideItems: personOn ? [{ say: 'where were you born?', does: 'ask anything' }, { say: 'clear', does: 'redo' }, { say: 'goodbye', does: 'back to the five' }, { say: 'new search', does: 'start over' }]
+        : peopleOn && s.people.length ? [{ say: s.people.length > 1 ? 'number one … ' + ['', 'one', 'two', 'three', 'four', 'five'][s.people.length] : 'number one', does: 'talk with them' }, { say: 'new search', does: 'someone else' }]
+        : [{ say: 'a name or keywords … search', does: 'find people' }, { say: 'clear', does: 'redo' }, { say: 'stop', does: 'stop listening' }]
     };
+  }
+  portraitBg(url) {
+    return url ? 'center / cover no-repeat url("' + String(url).replace(/["\\]/g, '') + '") #f5f1ea'
+      : 'repeating-linear-gradient(135deg,#f5f1ea 0 6px,#ede8de 6px 12px)';
+  }
+  lifespan(f) {  // "1853 – 1890" from Wikidata-style dates ("+1853-03-30T00:00:00Z", "-0356", "1853")
+    const yr = v => { const m = String(v || '').match(/^\s*([+-]?)0*(\d+)/); return m ? m[2] + (m[1] === '-' ? ' BC' : '') : ''; };
+    const b = yr(f.born), d = yr(f.died);
+    return b && d ? b + ' – ' + d : b ? 'born ' + b : d ? 'died ' + d : '';
   }
 }
 </script>

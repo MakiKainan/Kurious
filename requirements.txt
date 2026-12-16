@@ -1,6 +1,5 @@
-# speech recognition + microphone
+# speech recognition (the browser captures the mic and streams it to the server)
 vosk==0.3.45
-sounddevice==0.5.5
 # Wikipedia client
 requests==2.33.1
 urllib3==2.6.3
@@ -8,6 +7,8 @@ urllib3==2.6.3
 sentence-transformers==6.1.0
 torch==2.12.1
 numpy==2.3.5
-# frontend WebSocket bridge
-websockets==16.1.1
+# web page + WebSocket on one port
+websockets==17.3
 
+# speech synthesis (Piper; voices: python tts.py --download)
+piper-tts==1.9.2

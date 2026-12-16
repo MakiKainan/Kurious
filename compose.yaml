@@ -1,5 +1,5 @@
-# Home server: the app only; the server's existing Cloudflare Tunnel routes a hostname to 127.0.0.1:7860.
-# GROQ_API_KEY comes from .env next to this file. See docs/deploy.md.
+# Home server: the app only; the server's existing Cloudflare Tunnel routes kurious.britod.my.id to 127.0.0.1:$KURIOUS_PORT (7861).
+# GROQ_API_KEY comes from .env next to this file. See docs/installation.md.
 services:
   kurious:
     build: .

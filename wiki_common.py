@@ -1,6 +1,6 @@
 import re
 
-USER_AGENT = "Kurious/0.1 (COMP6822001 student project; https://github.com/MakiKainan/Kurious)"
+USER_AGENT = "Kurious/0.1 (COMP6822001 student project; https://github.com/britoddd/kurious-person)"
 _PERSON = re.compile(r"^Category:(Living people|\d+( BC)? (births|deaths))$")
 
 

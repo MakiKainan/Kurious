@@ -1,6 +1,22 @@
 # Kurious — Requirements (Person-Learning Realignment)
 
-**Status:** v3, all questions resolved. Awaiting the go-ahead to implement.
+**Status:** v3, implemented (branch `main` of github.com/britoddd/kurious-person). Where the build differs from this text, §0 wins.
+
+## 0. As built: changes from v3
+
+| Area | v3 said | As built, and why |
+|---|---|---|
+| Keyword search (FR-3) | Each finalized word triggers a search | Words collect live on screen; the spoken word **search** (or the **Stop & Search** button) runs the search, **clear** drops the words so far. Live search fired on stray speech in Always Listen. |
+| Choosing (FR-6) | Voice commands on the normal recognizer | While the five are shown, Vosk decodes with a **command-only grammar** (number one…five, back, goodbye, new search, stop), so a misheard number can't start a search. |
+| Commands | back, new search | Added **goodbye** (= back), **restart / start over** (= new search), **stop / stop listening**. |
+| Noise | — | A leading "the" (breath and mic noise) is dropped; an utterance of only "the" is ignored. |
+| Guidance | Operator voice | Plus an always-visible **voice guide bar** with the commands for the current step. |
+| Operator voice (FR-13) | `en_US-lessac-high` | `en_US-lessac-medium`: ~50 MB smaller, still clear. |
+| Character voice (FR-14) | British for UK/Commonwealth, multi-speaker models, slower rate for older eras | 8 single-speaker medium voices; British also for **European** citizens; the page id picks between the 2 voices of a group; no rate change. |
+| Hosting (§5, NFR-4/5/6) | Hugging Face Space, free CPU | **Home server (Debian) + Docker Compose + Cloudflare Tunnel** at `https://kurious.britod.my.id`. Hugging Face Docker Spaces now need a paid PRO account. Key in the server's `.env`. See `docs/installation.md`. |
+| NFR-9 | `python app.py` | `python asr.py` |
+
+Measured against the NFRs (laptop, recorded speech): NFR-1 words appear 0.65–1.07 s after they end (**missed**: Vosk lgraph partials lag); NFR-2 ~1.5 s new, 0.1–0.2 s cached; NFR-3 bio 1.4 s, answer 0.8–1.1 s; NFR-4 three users at once: bio 1.4–1.5 s, answer 0.8 s (met).
 **Date:** 2026-12-16
 **Source brief:** `Form Submit Final Project COMP6822001.docx` (repo root). Section numbers like "brief §3" refer to it.
 **Replaces the concept in:** `docs/rabbit_hole_plan.md`. That plan stays for history and for the evaluation items that still apply.
@@ -136,21 +152,21 @@ Browser (HTTPS)
   globe + top 5 + person chat ◄──WS─────┤
   audio playback ◄── TTS audio ─────────┤
                                         │  one port (7860)
-Hugging Face Space (Docker, free CPU: 2 vCPU / 16 GB)
+Home server, Docker container (2 vCPU / 4 GB is enough; uses ~1.8 GB)  ← v3: Hugging Face Space
   HTTP static files + WebSocket
   per session: Vosk → finalizer → wiki (person filter) → rerank (top 5)
                → bio/answer (Groq API) → Piper TTS (operator or character voice)
   shared: Vosk model, MiniLM model, Piper voices, sqlite cache
         │
         ├── Wikipedia Action API + Wikidata (free)
-        └── Groq API (free tier, key in Space secrets)
+        └── Groq API (free tier, key in the server's .env)
 ```
 
-- **Hosting:** Hugging Face Spaces, Docker SDK, free CPU tier. Gives HTTPS (browsers need it for mic access) and WebSockets. Known limit: it sleeps after about 48 h without visitors, and the first load after that takes about 1 minute.
+- **Hosting (as built):** our Debian home server with Docker Compose, published through Cloudflare Tunnel, which gives HTTPS (browsers need it for mic access) and WebSockets without opening a router port. (v3 planned a free Hugging Face Space; Docker Spaces now need PRO.)
 - **ASR stays self-hosted:** Vosk runs inside our own server process, not as an external speech API (brief §11). NFR-9 lets the demo run entirely on a laptop as well.
-- **Single port:** the HTTP server (8000) and WebSocket server (8765) are merged into one server on one port, because Spaces exposes only one.
+- **Single port:** the HTTP server (8000) and WebSocket server (8765) are merged into one server on one port, so one tunnel route (or one Space port) is enough.
 - **Models in the image:** the Vosk lgraph model, MiniLM and the chosen Piper voices are downloaded at Docker build time, so there is no download at runtime.
-- **Cache:** sqlite `cache.db` stays. It is wiped when the Space restarts, which is acceptable because it is only a cache.
+- **Cache:** sqlite `cache.db` stays. It is wiped when the container is rebuilt, which is acceptable because it is only a cache.
 
 ---
 
@@ -166,7 +182,7 @@ Hugging Face Space (Docker, free CPU: 2 vCPU / 16 GB)
 | New: LLM client | Groq calls for bio + Q&A, history, grounding prompt. |
 | New: TTS | Piper wrapper: operator voice, character-voice rules (FR-14), sentence-by-sentence synthesis. |
 | `superfront end/` | Mic capture, push-to-talk / always-listening, top-5 selection, person chat panel, audio playback. |
-| New: `Dockerfile` | HF Spaces build. |
+| New: `Dockerfile`, `compose.yaml` | Image build with the models inside; compose runs it on the server. |
 | `requirements.txt` | Add `piper-tts` and an OpenAI-compatible client (or plain `requests`). Remove `sounddevice`. |
 | Tests | Session isolation, person filter, voice rules, grounding prompt, TTS chunking. |
 

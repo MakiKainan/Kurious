@@ -10,7 +10,7 @@ Based on `docs/requirements.md` (FR/NFR numbers refer to it).
 
 | # | Role | Builds | Evaluates / writes in report |
 |---|---|---|---|
-| P1 | **Lead / integration & deploy** (project lead, repo owner) | `server.py` on one port; per-connection sessions (FR-28, FR-29); the WebSocket protocol (§2); wiring the pipeline together; `Dockerfile` + Hugging Face Space; Groq key in secrets (NFR-6); reviews and merges PRs | System architecture diagram, data flow, deployment (report ch. 3–4) |
+| P1 | **Lead / integration & deploy** (project lead, repo owner) | `server.py` on one port; per-connection sessions (FR-28, FR-29); the WebSocket protocol (§2); wiring the pipeline together; `Dockerfile` + `compose.yaml` on the home server behind Cloudflare Tunnel; Groq key in the server's `.env` (NFR-6); reviews and merges PRs | System architecture diagram, data flow, deployment (report ch. 3–4) |
 | P2 | **ASR (speech in)** | Browser mic capture (AudioWorklet → 16 kHz PCM → WS, FR-1); per-session Vosk + `WordFinalizer` (FR-2); keyword/question modes, push-to-talk and always-listening (FR-3, FR-4); mute during TTS and barge-in (FR-5); voice commands (FR-6) | **WER experiments** with `jiwer` (baseline + accent/noise), ASR latency and RTF, error analysis incl. names; **Speech Recognition Fundamentals** (Vosk/Kaldi: MFCC → acoustic model → lexicon/LM → WFST decoding, partial results) (report ch. 2, ch. 5) |
 | P3 | **Retrieval (Wikipedia)** | Person-only search (FR-7); name match (FR-8); rerank top 5 (FR-9); no-match handling (FR-10); full article + Wikidata facts (FR-11); article chunk retrieval for Q&A (FR-19) | ~50-query test set with expected person → **Precision@1, Precision@5, MRR**; justify rerank weights; search latency vs. the `wiki_lazy.py` baseline |
 | P4 | **LLM (bio + conversation)** | Groq client; bio prompt, 10–20 s (FR-17); grounded first-person Q&A (FR-18 to FR-21); chat history; off-topic/unsafe redirect (FR-22); per-session rate limit (NFR-6) | ~30 questions over 5 people → **answer correctness and grounding** (hallucination rate); LLM latency |
@@ -80,7 +80,7 @@ Any change to a contract goes through P1 and gets announced to the whole team.
 | 0. Contracts | Agree on §2; P1 merges stub modules (fake data) so every part runs end to end | all, led by P1 |
 | 1. Build in parallel | Each role replaces its stub with the real thing, with tests | P1–P6 |
 | 1. (same time) | Recruit the ≥ 5 test users, draft tasks + questionnaire, prepare the WER recording script, start the AI log | P7, P2 |
-| 2. Integrate & deploy | Connect everything, deploy to HF Spaces, fix latency (NFR-1 to NFR-4) | P1 + all |
+| 2. Integrate & deploy | Connect everything, deploy to the home server (see `docs/installation.md`), fix latency (NFR-1 to NFR-4) | P1 + all |
 | 3. Experiments | WER, Precision@k/MRR, answer quality, latency/RTF on the deployed and local builds | P2, P3, P4, P5, P7 |
 | 4. User testing | ≥ 5 real users; P6 fixes urgent usability problems | P7, P6 |
 | 5. Report | Each owner writes their section; P7 merges and writes discussion + conclusion | all, led by P7 |
@@ -95,4 +95,4 @@ P4 and P5 can start immediately and test from the command line without the UI.
 
 - One branch per role (`feat/asr`, `feat/retrieval`, …). Open a PR into `main`, and P1 reviews it.
 - Never commit `.env`, model folders or the brief `.docx`; these are already in `.gitignore`.
-- Groq key: each dev uses their own free key in a local `.env`. The deployed key lives only in the Space secrets.
+- Groq key: each dev uses their own free key in a local `.env`. The deployed key lives only in the server's `.env` (chmod 600).

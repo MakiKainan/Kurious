@@ -95,7 +95,7 @@ def sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+(?=[\"'A-Z0-9])", clean(text)) if s]
 
 
-THREADS = int(os.environ.get("TTS_THREADS", "2"))  # HF free Space = 2 vCPU
+THREADS = int(os.environ.get("TTS_THREADS", "2"))  # keep <= the CPUs the container gets
 _voices: dict = {}
 _lock = threading.Lock()
 

@@ -1,9 +1,9 @@
-# Kurious on a Hugging Face Space (Docker SDK, free CPU). See docs/deploy.md.
+# Kurious image: the app plus the Vosk model, MiniLM and the Piper voices. Runs via compose.yaml. See docs/installation.md.
 FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# HF Spaces run the container as uid 1000
+# run as uid 1000, not root (the log folder on the server is chowned to it)
 RUN useradd -m -u 1000 user
 
 # CPU-only torch first (the default PyPI wheel pulls GBs of CUDA); keep the version in sync with requirements.txt

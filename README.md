@@ -1,25 +1,83 @@
----
-title: Kurious
-emoji: 🎙️
-colorFrom: indigo
-colorTo: purple
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # Kurious
-Say a few keywords or a name, pick one of five people from Wikipedia, and talk to them by voice: they introduce themselves and answer your spoken questions in first person, in a voice that fits them. Speech recognition (Vosk) and speech synthesis (Piper) run on our own server; answers come from a Groq LLM grounded in the article. Deployment: [docs/deploy.md](docs/deploy.md). 
 
-## Setup
-1. Download the Vosk model: https://alphacephei.com/vosk/models → `vosk-model-en-us-0.22-lgraph`
-2. Extract it into the repo root so you have `vosk-model-en-us-0.22-lgraph/` next to `asr.py` (it's gitignored — too large for GitHub).
-3. `pip install -r requirements.txt` (includes torch, a large download).
-4. Run `run_asr.bat` (or `python asr.py`). It serves the page and the WebSocket on one port and opens http://localhost:8000.
-   - **Hold Space** to talk (push-to-talk). **Always Listen** keeps the mic open; a pause in speech ends the query. Allow microphone access when the browser asks.
-   - Options: `--port 8000`, `--host 0.0.0.0` (other machines / deployment), `--no-browser`.
-   - The first run downloads the ~90MB MiniLM reranker model from Hugging Face (needs internet once; no login needed).
-   - The reranker takes ~10–20s to load at startup; `[reranker ready]` is printed when done. The first search waits for it.
-5. Tests: `python test_session.py`, `python test_server.py`, `python test_finalizer.py`, `python test_wiki.py`, `python test_rerank.py` (add `--net` to hit Wikipedia and load the real model).
+**Talk to people from history, by voice.** Say a few keywords or a name, pick one of five people found on Wikipedia, and the person introduces themselves and answers your spoken questions in first person, in a voice that fits them.
 
-Requirements and team split live in `docs/`. Search latency goes to `logs/latency.csv`, per-utterance ASR timing (audio length, decode time, RTF, peak level) to `logs/asr.csv`; with `--save-audio` the last utterance as heard by the server is kept in `logs/last_utterance.wav` (off by default: audio is not stored).
+**Live:** https://kurious.britod.my.id · BINUS COMP6822001 Speech Recognition, final project.
+
+Speech recognition (Vosk) and speech synthesis (Piper) run on our own server; only the bio and answers come from an LLM (Groq), grounded in the person's Wikipedia article.
+
+## How to use it
+
+| Step | Say | What happens |
+|---|---|---|
+| 1 · Find | *"indonesia independence **search**"* | Words appear live under the globe; the word **search** (or the **Stop & Search** button) runs the search. **clear** starts the sentence over. |
+| 2 · Choose | *"number one"* … *"number five"* | Pick one of the five people (or click a face). While the five are shown, only commands are recognised, so a misheard word can't start a new search. |
+| 3 · Meet | — | A 10–20 second first-person bio, spoken in a voice chosen from the person's gender and origin. |
+| 4 · Ask | *"where were you born"* | The answer comes from the article, spoken back. Your question appears live under the globe. |
+
+Anytime: **goodbye** (back to the five), **new search** (start over), **stop** (stop listening). Hold **Space** to talk, or switch on **Always Listen**. A guide bar at the top always shows what you can say at the current step.
+
+## Pipeline
+
+```
+Browser mic ─16 kHz PCM over one WebSocket─► Vosk ASR ─► word finalizer ─► Wikipedia person search ─► MiniLM rerank ─► top 5
+                                                                                                                  │ pick
+Browser playback ◄── WAV per sentence ── Piper TTS ◄── Groq LLM (bio / answer) ◄── article passages + Wikidata ◄─┘
+```
+
+| Stage | Model | Runs on |
+|---|---|---|
+| Speech recognition | `vosk-model-en-us-0.22-lgraph` | Our server |
+| Rerank | `sentence-transformers/all-MiniLM-L6-v2` | Our server |
+| Bio and answers | `openai/gpt-oss-120b` (fallback `qwen/qwen3.8-27b`) | Groq API |
+| Speech synthesis | Piper, 8 medium voices | Our server |
+
+Sizes, storage paths, ports, environment variables and every server setting: **[docs/installation.md](docs/installation.md)**.
+
+## Run it locally (Windows)
+
+Python 3.13.
+
+```powershell
+py -3.13 -m pip install -r requirements.txt
+py -3.13 tts.py --download        # Piper voices (483 MB)
+```
+
+1. Download `vosk-model-en-us-0.22-lgraph` from https://alphacephei.com/vosk/models and extract it next to `asr.py`.
+2. Create `.env` with `GROQ_API_KEY=<your key>` (free key at console.groq.com). It is gitignored.
+3. `py -3.13 asr.py` (or `run_asr.bat`) and open http://localhost:8000. Allow the microphone.
+
+Options: `--port 8000`, `--host 0.0.0.0`, `--no-browser`, `--save-audio` (keeps the last utterance in `logs/` to check the mic; off by default).
+
+## Deploy
+
+Docker on a home server, published through Cloudflare Tunnel:
+
+```bash
+git clone https://github.com/britoddd/kurious-person.git ~/kurious && cd ~/kurious
+printf 'GROQ_API_KEY=<key>\nKURIOUS_PORT=7861\n' > .env && chmod 600 .env
+mkdir -p logs && sudo chown 1000:1000 logs
+sudo docker compose up -d --build
+```
+
+Then route a hostname in the tunnel to `localhost:7861`. Full steps, updates and troubleshooting: [docs/installation.md](docs/installation.md).
+
+## Tests
+
+```powershell
+py -3.13 test_session.py; py -3.13 test_server.py; py -3.13 test_finalizer.py   # offline
+py -3.13 test_wiki.py; py -3.13 test_rerank.py                                  # offline; --net for live
+py -3.13 test_people.py; py -3.13 test_tts.py; py -3.13 test_llm.py --offline
+```
+
+## Documentation
+
+| Doc | Content |
+|---|---|
+| [docs/installation.md](docs/installation.md) | Install, deploy, models, ports, domain, settings, operations, conflicts, troubleshooting |
+| [docs/FILES.md](docs/FILES.md) | What each file does |
+| [docs/requirements.md](docs/requirements.md) | Requirements (FR/NFR) and what changed while building |
+| [docs/team_split.md](docs/team_split.md) | Team roles and the WebSocket protocol |
+| [docs/rabbit_hole_plan.md](docs/rabbit_hole_plan.md) | The original concept, kept for history |
+
+Logs for the report: `logs/asr.csv` (per utterance: text, audio length, decode time, real-time factor, peak level) and `logs/latency.csv` (per search). Audio is not stored unless `--save-audio` is on.

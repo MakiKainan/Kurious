@@ -160,6 +160,26 @@ async def test_always_listening_ends_4s_after_last_word():
     assert not s2.ended
 
 
+async def test_noise_during_search_keeps_it():
+    """Always Listen: a stray word heard while the search runs must not cancel it or clear the query."""
+    real = people.find_people
+    people.find_people = lambda words: time.sleep(0.2) or CARDS
+    try:
+        s, out = make()
+        await s.command({"type": "auto_listen", "on": True})
+        FakeRec.script = [("p", "napoleon"), ("f", "napoleon search"), ("p", "and")]
+        await s.audio(b"\0\0")
+        await s.audio(b"\0\0")  # "search": the search starts
+        await asyncio.sleep(0.05)
+        await s.audio(b"\0\0")  # noise "and" while it runs
+        for _ in range(5):
+            await settle()
+        t = types(out)
+        assert "people" in t and "listening" not in t, t
+    finally:
+        people.find_people = real
+
+
 async def test_guardrail_while_choosing():
     """With the five shown, non-command speech never searches; only a command or "new search" acts."""
     s, out = make()
@@ -390,6 +410,7 @@ if __name__ == "__main__":
     test_after_reset()
     for t in (test_push_to_talk_keywords, test_pause_inside_hold_keeps_one_query,
               test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance, test_always_listening_ends_4s_after_last_word,
+              test_noise_during_search_keeps_it,
               test_guardrail_while_choosing, test_stop_and_goodbye_commands,
               test_clear_and_forgotten_trigger, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
               test_bio_falls_back_to_intro, test_noise_the_is_ignored, test_barge_in_stops_speech, test_stop_reveals_even_when_idle,

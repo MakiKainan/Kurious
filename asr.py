@@ -279,8 +279,10 @@ class Session:
         self.since_new, self.heard = 0.0, ()
         self.finalizer = WordFinalizer()
         await self.send({"type": "state", "value": "listening"})
-        if self.mode == "keyword" and not self.choosing and self.query is not None:
-            # the last search found nobody: start a fresh query (otherwise words carry over until TRIGGER)
+        if self.mode == "keyword" and not self.choosing and self.query is not None \
+                and not (self.searching or self.pending):
+            # the last search found nobody: start a fresh query (otherwise words carry over until TRIGGER).
+            # A search still running is left alone: noise right after "search" must not cancel it.
             self.words, self.query = [], None
             self.gen += 1
             await self.send({"type": "listening"})

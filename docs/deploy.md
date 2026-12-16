@@ -6,7 +6,7 @@ Hugging Face Docker Spaces are not an option on a free account: they now need a 
 
 ## 0. What you need
 
-- Debian (x86-64; ARM is untested) with Docker Engine and the compose plugin: `docker compose version` must work. If it doesn't, install Docker from Docker's own apt repository (https://docs.docker.com/engine/install/debian/), which includes `docker-compose-plugin`.
+- Debian (x86-64; ARM is untested) with Docker Engine and the compose plugin: `sudo docker compose version` must work. If it doesn't, install Docker from Docker's own apt repository (https://docs.docker.com/engine/install/debian/), which includes `docker-compose-plugin`.
 - At least 2 vCPU, 4 GB RAM (the app uses about 1.8 GB once warm) and 10 GB free disk (the image is 3.7 GB).
 - The cloudflared tunnel already running on the server, with a domain on Cloudflare.
 - The Groq API key.
@@ -39,8 +39,8 @@ That changes only the server side; the app inside the container stays on 7860. W
 ## 2. Build and start
 
 ```bash
-docker compose up -d --build        # first build: about 10–15 minutes
-docker compose logs -f kurious      # wait for [vosk ready] and [frontend ready]; Ctrl+C to stop following
+sudo docker compose up -d --build        # first build: about 10–15 minutes
+sudo docker compose logs -f kurious      # wait for [vosk ready] and [frontend ready]; Ctrl+C to stop following
 curl -I http://127.0.0.1:7860/      # expect 302
 ```
 
@@ -100,7 +100,7 @@ sudo systemctl restart cloudflared
 Inside that container `localhost` is the container itself. Join it to the app's network and point the route at the service name instead:
 
 ```bash
-docker network connect kurious_default <cloudflared-container-name>
+sudo docker network connect kurious_default <cloudflared-container-name>
 ```
 
 and use `http://kurious:7860` as the service URL in 3a or 3b. Reconnect after recreating the cloudflared container (or add the network to its own compose file).
@@ -111,7 +111,7 @@ Open `https://kurious.<your-domain>` on any device; the browser asks for the mic
 
 ## 5. Update to new code
 
-Repeat the copy and extract from step 1 (`.env` and `logs/` stay), then `docker compose up -d --build`.
+Repeat the copy and extract from step 1 (`.env` and `logs/` stay), then `sudo docker compose up -d --build`.
 
 ## 6. Keep strangers off the Groq quota (recommended)
 
@@ -121,10 +121,10 @@ The free Groq key allows 100 requests a day per model, and anyone with the URL c
 
 | Symptom | Cause |
 |---|---|
-| 502 / Bad gateway | The route's service is not `http://localhost:7860` (or `http://kurious:7860` for 3c), or the app is still starting: `docker compose logs kurious`. |
+| 502 / Bad gateway | The route's service is not `http://localhost:7860` (or `http://kurious:7860` for 3c), or the app is still starting: `sudo docker compose logs kurious`. |
 | 404 from the tunnel | The new rule is below the catch-all, or the hostname in the rule doesn't match. |
 | DNS error / site can't be reached | No DNS record for `kurious.<your-domain>`: see 3b. |
-| The page shows "demo mode" | The WebSocket did not connect: check `docker compose logs kurious`, then click "demo mode" to retry. |
+| The page shows "demo mode" | The WebSocket did not connect: check `sudo docker compose logs kurious`, then click "demo mode" to retry. |
 | `PermissionError` on `logs/` | Run the `chown` in step 1. |
 | Answers fail with a rate-limit error | Groq daily quota used up; it resets the next day (the fallback model has its own quota). |
 

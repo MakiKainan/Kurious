@@ -30,14 +30,18 @@ pinned: false
 
 Create an access token with **write** role at https://huggingface.co/settings/tokens. Git asks for a username (your HF username) and a password (paste the token).
 
+The Space repo rejects binary files that are not stored with Git LFS/Xet, and our history has one (`superfront end/.thumbnail`, an editor preview the app never loads). So push a one-commit snapshot of the current branch without it instead of the history. Run this from the repo root with a clean working tree (it works in Git Bash and PowerShell):
+
 ```bash
-git remote add space https://huggingface.co/spaces/<hf-user>/<space-name>
-git push space feat/pipeline:main      # the Space builds from its main branch
+git remote add space https://huggingface.co/spaces/<hf-user>/<space-name>   # once
+git rm -q --cached "superfront end/.thumbnail"
+git push --force space "$(git commit-tree $(git write-tree) -m 'Deploy Kurious'):refs/heads/main"
+git reset -q
 ```
 
-Later deploys are the same `git push space <branch>:main`. Add `--force` only the first time if the Space was created with its own initial commit you don't need.
+`git rm --cached` only takes the file out of the index, `commit-tree` builds a commit with no parents from it, and `git reset` puts the index back; your branch and files are not changed. `--force` replaces whatever is on the Space (its initial commit, or the previous deploy). Repeat the same four lines (minus `remote add`) to redeploy.
 
-The Space repo rejects files over 10 MB unless they go through Git LFS. The Vosk model, zip, `cache.db` and `logs/` are gitignored, so nothing large should be pushed; if the push is refused, check `git ls-files` for a big file.
+The Vosk model, zip, `.env`, `cache.db` and `logs/` are gitignored, so they are never pushed; the models are downloaded during the build.
 
 ## 4. Build and logs
 

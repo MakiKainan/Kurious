@@ -139,6 +139,27 @@ async def test_always_listening_silence_ends_utterance():
     assert "listening" not in types(out) and types(out).count("query") == 2, types(out)
 
 
+async def test_always_listening_ends_4s_after_last_word():
+    """Background noise: Vosk never hears silence, so the utterance ends END_AFTER_S after the last new word."""
+    s, out = make()
+    await s.command({"type": "auto_listen", "on": True})
+    half = b"\0\0" * 8000  # 0.5 s of audio
+    FakeRec.script = [("p", "albert"), ("p", "albert einstein")] + [("p", "albert einstein the")] * 7 + [("p", "albert einstein the")]
+    for _ in range(9):  # last new word, then 3.5 s of noise: still listening
+        await s.audio(half)
+    assert not s.ended
+    s.rec.leftover = "albert einstein the"
+    await s.audio(half)  # 4.0 s
+    await settle()
+    assert s.ended and s.words == ["albert", "einstein"] and "stopped" in types(out), types(out)
+    s2, _ = make()  # push-to-talk is never cut: it ends on release
+    await s2.command({"type": "ptt", "down": True})
+    FakeRec.script = [("p", "albert")] * 12
+    for _ in range(12):
+        await s2.audio(half)
+    assert not s2.ended
+
+
 async def test_guardrail_while_choosing():
     """With the five shown, non-command speech never searches; only a command or "new search" acts."""
     s, out = make()
@@ -368,7 +389,7 @@ if __name__ == "__main__":
     test_parse_command()
     test_after_reset()
     for t in (test_push_to_talk_keywords, test_pause_inside_hold_keeps_one_query,
-              test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance,
+              test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance, test_always_listening_ends_4s_after_last_word,
               test_guardrail_while_choosing, test_stop_and_goodbye_commands,
               test_clear_and_forgotten_trigger, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
               test_bio_falls_back_to_intro, test_noise_the_is_ignored, test_barge_in_stops_speech, test_stop_reveals_even_when_idle,

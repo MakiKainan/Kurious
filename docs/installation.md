@@ -214,6 +214,7 @@ Compose commands only see the containers of the folder they are run in. From ano
 | CPU threads | `TORCH_THREADS` / `TTS_THREADS`: add to `compose.yaml` like the LLM model; keep `TTS_THREADS` ≤ the server's free cores |
 | Voices or Vosk model | Edit `tts.py` / `asr.py` and the `Dockerfile` (§3), commit, push, `git pull && sudo docker compose up -d --build` |
 | Trigger words (`search`, `clear`) | `TRIGGER, RESET` in `asr.py`; also the voice guide text in `web/Kurious.dc.html` |
+| Always Listen: when an utterance ends | Real silence ends it after 0.5–2 s (Vosk endpoint rules in `vosk-model-en-us-0.22-lgraph/conf/model.conf`). Noise never counts as silence, so `END_AFTER_S = 4.0` in `asr.py` ends it 4 s after the last new word. Push-to-talk always ends on key release. |
 
 ---
 

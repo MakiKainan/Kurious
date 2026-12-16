@@ -48,6 +48,9 @@ _END = ("goodbye", "end conversation")                  # leave the person, back
 _RESTART = ("new search", "start over", "restart")      # clear everything, back to the globe
 _STOP = ("stop", "stop listening")                      # turn always-listening off
 LLM_PER_MINUTE = 10   # per session (NFR-6)
+# Always-listening: end the utterance this many seconds after the last new word. Real silence still ends it
+# sooner (Vosk endpoint, 0.5-2 s); this catches background noise, which Vosk never hears as silence (up to 20 s).
+END_AFTER_S = 4.0
 
 _NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five"]
 
@@ -203,6 +206,8 @@ class Session:
         self.searching = False
         self.audio_s = self.decode_s = 0.0
         self.pcm, self.peak = bytearray(), 0  # current utterance audio, for the level check
+        self.since_new = 0.0       # seconds of audio since the heard words last changed
+        self.heard = ()
         self.people = []           # top 5 shown for the current query
         self.person = None         # picked person: card dict + article text + voice
         self.history = []          # chat turns with the picked person, for the LLM
@@ -238,6 +243,7 @@ class Session:
         done = await asyncio.to_thread(rec.AcceptWaveform, pcm)
         self.decode_s += time.perf_counter() - t
         self.audio_s += len(pcm) / 2 / SAMPLE_RATE
+        self.since_new += len(pcm) / 2 / SAMPLE_RATE
         self.peak = max(self.peak, max(map(abs, array("h", pcm)), default=0))
         if len(self.pcm) < SAMPLE_RATE * 2 * 30:  # keep up to 30 s
             self.pcm += pcm
@@ -252,6 +258,11 @@ class Session:
         if self.ended:
             await self._begin()
         text = " ".join(drop_noise(" ".join(self.segments + [partial]).split()))
+        heard = tuple(w for w in text.split() if w not in ("the", "[unk]"))  # noise words don't count as new
+        if heard != self.heard:
+            self.heard, self.since_new = heard, 0.0
+        elif not self.ptt and self.since_new >= END_AFTER_S:
+            return await self._flush("pause")
         if text == self.last_text:  # Vosk repeats the same partial every chunk while the speaker pauses
             return
         self.last_text = text
@@ -265,6 +276,7 @@ class Session:
         self.ended = False
         self.segments = []
         self.last_text = ""
+        self.since_new, self.heard = 0.0, ()
         self.finalizer = WordFinalizer()
         await self.send({"type": "state", "value": "listening"})
         if self.mode == "keyword" and not self.choosing and self.query is not None:

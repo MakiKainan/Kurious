@@ -190,9 +190,9 @@ a:hover{color:#1b1f2a}
         <span>{{ pauseLabelBtn }}</span>
       </button>
     </sc-if>
-    <button onClick="{{ handleStop }}" title="Stop listening and reveal the current article" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">
+    <button onClick="{{ handleStop }}" title="{{ stopTitle }}" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">
       <span style="font-size:12px">⏹</span>
-      <span>Stop &amp; Reveal</span>
+      <span>{{ stopLabel }}</span>
     </button>
     <span style="white-space:nowrap;font-size:13.5px;color:#6b6f78">
       <kbd style="font-family:inherit;border:1px solid #d9d4c9;padding:2px 7px;border-radius:3px;background:#fff;color:#1b1f2a;box-shadow:0 1px 2px rgba(0,0,0,.06)">space</kbd> {{ pauseVerb }}
@@ -991,6 +991,7 @@ class Component extends DCLogic {
       hasLatency: !!latencyText, latencyText,
       errText: s.err, errOpacity: s.err ? '1' : '0', errTop: narrow ? '150px' : '72px',
       // voice guide: only the commands that work at the current step (find -> choose -> talk)
+      stopLabel: s.person ? 'Stop' : 'Stop & Search', stopTitle: s.person ? 'Stop listening; what you said is asked' : 'Stop listening and search the words heard so far',
       guideOn: s.status === 'live', guideTop: narrow ? '92px' : '26px', guideMaxW: narrow ? '94vw' : 'max(360px, calc(100vw - 640px))',
       guideStep: personOn ? '3 · talk' : peopleOn && s.people.length ? '2 · choose' : '1 · find',
       guideItems: personOn ? [{ say: 'where were you born?', does: 'ask anything' }, { say: 'goodbye', does: 'back to the five' }, { say: 'new search', does: 'start over' }]

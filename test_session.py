@@ -308,6 +308,28 @@ async def test_barge_in_stops_speech():
     assert 0 < types(out).count("bytes") < 50 and out[-1] == {"type": "audio_end"} and not s.speaking
 
 
+async def test_search_button_and_search_error():
+    s, out = make()
+    FakeRec.script = [("p", "napoleon war")]
+    await s.command({"type": "ptt", "down": True})
+    await s.audio(b"\0\0")
+    s.rec.leftover = "napoleon war"
+    await s.command({"type": "stop"})  # the Stop & Search button: no spoken "search" needed
+    await settle()
+    assert s.query == ["napoleon", "war"] and "people" in types(out) and s.choosing
+    assert not any(m.get("type") == "chat" and "Say search" in m["text"] for m in out if isinstance(m, dict))
+    s, out = make()
+    real, people.find_people = people.find_people, lambda words: 1 / 0
+    try:
+        s.words = ["napoleon"]
+        await s._launch()
+        await settle()
+    finally:
+        people.find_people = real
+    err = next(m for m in out if m["type"] == "error")
+    assert "Search failed" in err["message"] and {"type": "state", "value": "idle"} in out
+
+
 async def test_stop_reveals_even_when_idle():
     s, out = make()
     await s.command({"type": "stop"})
@@ -347,7 +369,8 @@ if __name__ == "__main__":
               test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance,
               test_guardrail_while_choosing, test_stop_and_goodbye_commands,
               test_clear_and_forgotten_trigger, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
-              test_bio_falls_back_to_intro, test_noise_the_is_ignored, test_barge_in_stops_speech, test_stop_reveals_even_when_idle):
+              test_bio_falls_back_to_intro, test_noise_the_is_ignored, test_barge_in_stops_speech, test_stop_reveals_even_when_idle,
+              test_search_button_and_search_error):
         asyncio.run(t())
         print("ok", t.__name__)
     print("All session tests passed.")

@@ -315,11 +315,13 @@ class Session:
             if text:
                 await self.send({"type": "chat", "role": "user", "text": text})
                 self._spawn(self._answer(text))
+        elif self.query is None and trigger == "stop" and self.words:  # the Search button = saying TRIGGER
+            await self._launch()
         elif self.query is None:  # no TRIGGER yet: keep the words, remind how to run the search
             await self.send({"type": "stopped"})
             await self.send({"type": "state", "value": "idle"})
             if self.words:
-                await self._operator(f"Say {TRIGGER} to look up: {' '.join(self.words)}. Or say {RESET}.", speak=False)
+                await self._operator(f"Say {TRIGGER} (or press Stop & Search) to look up: {' '.join(self.words)}. Or say {RESET}.", speak=False)
         elif not (self.searching or self.pending):  # otherwise _search announces when it finishes
             await self._results_ready()
 
@@ -532,6 +534,9 @@ class Session:
             top = await asyncio.to_thread(people.top_people, words, cands, 5)
         except Exception as e:
             print(f"[session {self.id}] search failed: {e!r}", file=sys.stderr)
+            if gen == self.gen:  # tell the user instead of failing silently
+                await self.send({"type": "error", "message": f"Search failed: {e!r}"[:200]})
+                await self.send({"type": "state", "value": "idle"})
             return
         t2 = time.perf_counter()
         superseded = gen != self.gen

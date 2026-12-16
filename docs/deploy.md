@@ -1,67 +1,93 @@
-# Deploying Kurious to a Hugging Face Space
+# Deploying Kurious on a home server with Cloudflare Tunnel
 
-The free CPU Space (2 vCPU, 16 GB RAM) builds the repo's `Dockerfile`. The image already holds the Vosk model, the MiniLM reranker and the Piper voices, so nothing is downloaded at runtime. The only secret is `GROQ_API_KEY`.
+The server runs two containers from [compose.yaml](../compose.yaml): `kurious` (the app, built from the repo's `Dockerfile`, with the Vosk model, MiniLM and the Piper voices baked into the image) and `tunnel` (Cloudflare's `cloudflared`). The tunnel makes an outbound connection to Cloudflare, so no router port is opened, and visitors get an HTTPS address, which browsers require for the microphone.
 
-## 1. Create the Space (once)
+Hugging Face Docker Spaces are no longer an option on a free account: Docker Spaces now need a PRO subscription even on the free CPU hardware.
 
-1. Sign in at https://huggingface.co (or create a free account).
-2. **New Space** (https://huggingface.co/new-space): pick a name, licence optional, **SDK: Docker**, template **Blank**, hardware **CPU basic (free)**, visibility Public or Private.
-3. Space page → **Settings → Variables and secrets → New secret**: name `GROQ_API_KEY`, value = the team's Groq key. Secrets reach the container as environment variables and are never shown to visitors (NFR-6). Do not put the key in the repo or the Dockerfile.
+## 0. What you need
 
-## 2. README front matter
+- A Linux machine (x86-64; ARM is untested) with Docker Engine and the compose plugin (`docker compose version` works).
+- At least 2 vCPU, 4 GB RAM (the app uses about 1.8 GB once warm) and 10 GB free disk (the image is 3.7 GB).
+- A Cloudflare account with a domain on it, for a fixed address like `https://kurious.example.com`. No domain? See step 7.
+- The Groq API key.
 
-A Space reads its config from YAML at the very top of `README.md`. Add this block as the first lines (keep the rest of the README below it):
+## 1. Copy the code to the server
+
+On the laptop, from the repo root (only committed files go in; `.env` stays behind):
+
+```bash
+git archive --format=tar.gz -o kurious.tgz feat/pipeline
+scp kurious.tgz <user>@<server>:~
+```
+
+On the server:
+
+```bash
+mkdir -p ~/kurious && tar xzf ~/kurious.tgz -C ~/kurious && cd ~/kurious
+```
+
+## 2. Create the tunnel (Cloudflare dashboard, once)
+
+1. Cloudflare dashboard → **Zero Trust** → **Networks → Tunnels** → **Create a tunnel** → type **Cloudflared** → name it `kurious`.
+2. On the install step, pick **Docker** and copy only the token: the long string after `--token`. You don't need to run the command shown; compose does that.
+3. **Public hostname**: subdomain `kurious`, your domain, service type **HTTP**, URL **`kurious:7860`**. That is the compose service name, not `localhost`: inside the tunnel container, `localhost` is the tunnel itself.
+
+## 3. Secrets and the log folder (on the server)
+
+```bash
+cat > .env <<'EOF'
+GROQ_API_KEY=<your Groq key>
+TUNNEL_TOKEN=<the tunnel token>
+EOF
+chmod 600 .env
+mkdir -p logs && sudo chown 1000:1000 logs   # the app runs as uid 1000 and writes its CSV logs here
+```
+
+`.env` is read by `docker compose` on the server only; it is gitignored and never part of the image. Each container gets only its own secret.
+
+## 4. Build and start
+
+```bash
+docker compose up -d --build        # first build: about 10–15 minutes
+docker compose logs -f kurious      # wait for [vosk ready] and [frontend ready]; Ctrl+C to stop following
+```
+
+Check on the server: `curl -I http://127.0.0.1:7860/` answers `302`. Then open `https://kurious.<your-domain>` on any device.
+
+Both containers restart by themselves after a crash or a reboot (`restart: unless-stopped`), as long as Docker starts at boot (`sudo systemctl enable docker`).
+
+## 5. Update to new code
+
+Repeat step 1 (extract over the old folder; `.env` and `logs/` stay), then:
+
+```bash
+docker compose up -d --build
+```
+
+## 6. Keep strangers off the Groq quota (recommended)
+
+The free Groq key allows 100 requests a day per model, and anyone with the URL can use them. In Zero Trust → **Access → Applications** → **Add an application** → **Self-hosted**, add the same hostname, and allow the team's emails with the **One-time PIN** login. Visitors then confirm their email once before the page loads.
+
+## 7. No domain: quick tunnel
+
+Replace the tunnel's `command` in `compose.yaml` with:
 
 ```yaml
----
-title: Kurious
-emoji: 🎙️
-colorFrom: indigo
-colorTo: purple
-sdk: docker
-app_port: 7860
-pinned: false
----
+    command: tunnel --no-autoupdate --url http://kurious:7860
 ```
 
-`app_port: 7860` must match the port in the Dockerfile's `CMD`.
+and set `TUNNEL_TOKEN=unused` in `.env`. After `docker compose up -d`, find the address with `docker compose logs tunnel | grep trycloudflare`. It changes every time the tunnel restarts, and it has no Access protection.
 
-## 3. Push the code
+## Troubleshooting
 
-Create an access token with **write** role at https://huggingface.co/settings/tokens. Git asks for a username (your HF username) and a password (paste the token).
+| Symptom | Cause |
+|---|---|
+| 502 / Bad gateway on the URL | The public hostname's service is not `http://kurious:7860`, or the app is still starting (`docker compose logs kurious`). |
+| The page shows "demo mode" | The WebSocket did not connect: check `docker compose logs kurious`, then click "demo mode" to retry. |
+| The browser never asks for the mic | Use the `https://` address; plain `http://` to the server's LAN IP is not a secure origin. |
+| `PermissionError` on `logs/` | Run the `chown` in step 3. |
+| Answers fail with a rate-limit error | Groq daily quota used up; it resets the next day (the fallback model has its own quota). |
 
-The Space repo rejects binary files that are not stored with Git LFS/Xet, and our history has one (`superfront end/.thumbnail`, an editor preview the app never loads). So push a one-commit snapshot of the current branch without it instead of the history. Run this from the repo root with a clean working tree (it works in Git Bash and PowerShell):
+## Run it without the tunnel
 
-```bash
-git remote add space https://huggingface.co/spaces/<hf-user>/<space-name>   # once
-git rm -q --cached "superfront end/.thumbnail"
-git push --force space "$(git commit-tree $(git write-tree) -m 'Deploy Kurious'):refs/heads/main"
-git reset -q
-```
-
-`git rm --cached` only takes the file out of the index, `commit-tree` builds a commit with no parents from it, and `git reset` puts the index back; your branch and files are not changed. `--force` replaces whatever is on the Space (its initial commit, or the previous deploy). Repeat the same four lines (minus `remote add`) to redeploy.
-
-The Vosk model, zip, `.env`, `cache.db` and `logs/` are gitignored, so they are never pushed; the models are downloaded during the build.
-
-## 4. Build and logs
-
-- The Space page shows **Building**, then **Running**. The first build takes about **10–15 minutes** (pip install of torch and friends, then ~130 MB Vosk model, ~90 MB MiniLM, Piper voices). Rebuilds after a code-only change are faster because the dependency and model layers are cached, but HF does not always keep the cache.
-- **Logs** button at the top of the Space page (tabs **Build** and **Container**). The container log shows `[vosk ready]` and `[reranker ready]` when the app can take requests.
-- Build fails? The Build tab shows the failing `RUN` step.
-
-## 5. Using it
-
-- Open `https://<hf-user>-<space-name>.hf.space` (or the Space page, which embeds it). Spaces serve HTTPS, which browsers require for microphone access. The page switches its WebSocket to `wss://` on HTTPS by itself.
-- **Cold start:** a free Space sleeps after a period without visitors (about 48 h). The next visit wakes it; loading takes about a minute (container start, Vosk and MiniLM loading). Open the Space a few minutes before a demo.
-- Files written at runtime (`logs/`, `cache.db`) live in the container and are lost on every restart or rebuild. Download what you need for the report from a local run, or before redeploying.
-
-## 6. Run the same image locally
-
-Needs Docker Desktop.
-
-```bash
-docker build -t kurious .
-docker run --rm -p 7860:7860 -e GROQ_API_KEY=<your key> kurious
-```
-
-Then open http://localhost:7860 (localhost counts as secure, so the mic works over plain HTTP). Or `--env-file .env` instead of `-e`.
+On any machine with Docker: `docker build -t kurious .` then `docker run --rm -p 7860:7860 -e GROQ_API_KEY=<key> kurious`, and open http://localhost:7860 (localhost counts as secure, so the mic works). Without Docker: `py -3.13 asr.py`, see the README.

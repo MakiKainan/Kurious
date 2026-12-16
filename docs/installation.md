@@ -207,39 +207,94 @@ Compose commands only see the containers of the folder they are run in. From ano
 
 ### Automatic updates
 
-A root cron job checks GitHub every 5 minutes. When `main` has new commits it pulls them and rebuilds; otherwise it does nothing. The server pulls rather than GitHub pushing to the server, so no SSH port has to be open. Only `main` deploys: pushing to `feat/pipeline` alone changes nothing on the server.
+A root cron job checks GitHub every 5 minutes. When `main` has new commits, it pulls them, rebuilds, checks that the site answers, and posts the result on the commit on GitHub. Otherwise it does nothing. The server pulls rather than GitHub pushing to the server, so no SSH port has to be open. Only `main` deploys: pushing to `feat/pipeline` alone changes nothing on the server.
 
 Prerequisite: `~/kurious` is a git checkout of `britoddd/kurious-person` on `main` with no edited tracked files (`git remote -v && git status -sb`). If the repository is ever made private, the server needs a read-only GitHub deploy key for `git fetch`.
 
-1. Create the script (the `sed` line fills in the real path of `~/kurious`):
+1. **Optional: a token for the deploy status on GitHub.** Without it, everything else still works and the result is only in the log.
+   - On GitHub: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token. Repository access: **Only select repositories** → `kurious-person`. Permissions → Repository → **Commit statuses: Read and write**, nothing else. Expiration: e.g. 90 days.
+   - On the server, store it in a file only root can read. Typing it into nano keeps it out of the shell history:
+
+     ```bash
+     sudo install -m 600 /dev/null /etc/kurious-github-auth
+     sudo nano /etc/kurious-github-auth     # one line: Authorization: Bearer github_pat_...   (Ctrl+O, Enter, Ctrl+X)
+     sudo ls -l /etc/kurious-github-auth    # -rw------- 1 root root
+     sudo curl -s -o /dev/null -w "%{http_code}\n" -H @/etc/kurious-github-auth https://api.github.com/repos/britoddd/kurious-person   # 200
+     ```
+
+     A `401` means the line is malformed: check the spaces in `Authorization: Bearer <token>`. curl reads the header from the file (`-H @file`), so the token never shows up in `ps`.
+
+2. **Create the script.** Paste the whole block, as your normal user (not in `sudo -i`): the `sed` line fills in your `$HOME`. Pasting only writes the file; nothing is pulled or built yet.
 
    ```bash
    sudo tee /usr/local/bin/kurious-update >/dev/null <<'EOF'
    #!/bin/sh
-   # Pull main from GitHub; rebuild and restart Kurious only when something new landed.
+   # Pull main from GitHub; rebuild and restart Kurious only when something new landed; report the result on the commit.
    DIR=/home/YOU/kurious
+   REPO=britoddd/kurious-person
+   PORT=7861
+   AUTH=/etc/kurious-github-auth
    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
    set -e
    cd "$DIR"
    OWNER=$(stat -c %U .)
    g() { runuser -u "$OWNER" -- git "$@"; }
+   status() {  # pending|success|failure + description; skipped without the token, never stops the deploy
+     [ -r "$AUTH" ] || return 0
+     curl -fsS -o /dev/null -X POST -H @"$AUTH" -H "Accept: application/vnd.github+json" \
+       "https://api.github.com/repos/$REPO/statuses/$SHA" \
+       -d "{\"state\":\"$1\",\"context\":\"deploy/home-server\",\"description\":\"$2\"}" || true
+   }
    g fetch -q origin main
-   [ "$(g rev-parse HEAD)" = "$(g rev-parse origin/main)" ] && exit 0
-   echo "$(date '+%F %T') updating to $(g log -1 --format='%h %s' origin/main)"
-   g merge -q --ff-only origin/main
+   SHA=$(g rev-parse origin/main)
+   [ "$(g rev-parse HEAD)" = "$SHA" ] && exit 0
+   echo "$(date '+%F %T') updating to $(g log -1 --format='%h %s' "$SHA")"
+   status pending "Deploying to the home server"
+   trap 'status failure "Deploy failed: see /var/log/kurious-update.log"' EXIT
+   g merge -q --ff-only "$SHA"
    docker compose up -d --build
+   i=0; until curl -fsI -o /dev/null "http://127.0.0.1:$PORT/"; do  # up to 2 min for the app to answer
+     i=$((i+1)); [ "$i" -lt 30 ] || exit 1; sleep 4
+   done
+   trap - EXIT
+   status success "Live on the home server"
    docker image prune -f >/dev/null
    EOF
    sudo sed -i "s|^DIR=.*|DIR=$HOME/kurious|" /usr/local/bin/kurious-update
    sudo chmod 755 /usr/local/bin/kurious-update
+   sudo grep '^DIR=' /usr/local/bin/kurious-update                    # DIR=/home/<you>/kurious
+   sudo sh -n /usr/local/bin/kurious-update && echo "syntax ok"
    ```
 
-2. Run it once by hand: `sudo /usr/local/bin/kurious-update; echo "exit $?"`. Already up to date → no output and `exit 0`.
-3. Schedule it with `sudo crontab -e` and add:
+   If `KURIOUS_PORT` in `.env` is not 7861, change `PORT=` to match.
+
+3. **Run it once by hand:** `sudo /usr/local/bin/kurious-update; echo "exit $?"`. Already up to date → no output and `exit 0`.
+
+4. **Schedule it** with `sudo crontab -e` and add:
 
    ```
    */5 * * * * flock -n /run/kurious-update.lock /usr/local/bin/kurious-update >> /var/log/kurious-update.log 2>&1
    ```
+
+   Replacing the script later (step 2 again) needs no change here: cron runs whatever is in the file.
+
+The status on GitHub:
+
+- It appears as `deploy/home-server` next to the commit (repository page, commit list, pull requests): 🟡 pending while it builds, ✓ once the site answers on `PORT`, ✗ when the merge, build or start failed.
+- It only appears for a commit the script deploys. A commit that was already live before the token was set up shows nothing until the next push to `main`. To test without a real change: `git commit --allow-empty -m "Test deploy status" && git push`.
+- ✓ means the code merged, the image built and the page answers. It does not prove that the models loaded or that a search works: check `sudo docker compose logs kurious` for `[voices ready: 8]`.
+- A failed deploy is retried every 5 minutes and posts ✗ again each time until it is fixed.
+- Test the token by hand (puts a ✓ on the commit the server runs):
+
+  ```bash
+  SHA=$(git -C ~/kurious rev-parse HEAD)
+  sudo curl -sS -X POST -H @/etc/kurious-github-auth -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/britoddd/kurious-person/statuses/$SHA" \
+    -d '{"state":"success","context":"deploy/home-server","description":"Manual test"}' | head -c 300; echo
+  ```
+
+  A `403` ("Resource not accessible by personal access token") means the token lacks **Commit statuses: Read and write**; a `404` means it is not scoped to `kurious-person`.
+- The token expired or was revoked: create a new one and redo step 1. Turn the status off: `sudo rm /etc/kurious-github-auth`. Deploys keep working either way.
 
 How it behaves:
 

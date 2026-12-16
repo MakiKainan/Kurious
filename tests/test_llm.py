@@ -52,6 +52,21 @@ def test_clean_and_bio_invitation():
     assert INTRO in calls[0]["messages"][1]["content"]
 
 
+def test_reasoning_never_leaks():
+    """Seen live on the Qwen3 fallback: the <think> block reached the screen and the voice."""
+    leak = ('<think> The user just said "yeah sure". Keep it to 1-3 short sentences, under 60 words. </think> '
+            "Great. I co-founded Black Sabbath back in 1968.")
+    assert llm.clean(leak) == "Great. I co-founded Black Sabbath back in 1968."
+    assert llm.clean("thinking without an opening tag </think> Hello.") == "Hello."
+    assert llm.clean("<think> ran out of budget mid-thought") == ""
+    calls = []
+    llm._send = fake("<think> still thinking", calls)  # unclosed both times: retried once, then an error
+    try:
+        llm.answer(EINSTEIN, PASSAGES, [], "hi")
+        assert False, "should raise"
+    except llm.LLMError:
+        assert len(calls) == 2
+
 def test_429_retry_then_error():
     calls = []
     ok = fake("Fine.", calls)

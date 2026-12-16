@@ -139,7 +139,10 @@ _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍]")
 
 
 def clean(text):
-    """Plain spoken text for TTS: no markdown, emojis or *stage directions*."""
+    """Plain spoken text for TTS: no reasoning, markdown, emojis or *stage directions*."""
+    # Qwen3 sometimes thinks out loud despite reasoning_effort "none". Reasoning comes first: keep what follows
+    # the last </think>; an unclosed <think> (budget ran out) leaves "" so _call retries.
+    text = text.rpartition("</think>")[2].partition("<think>")[0]
     text = text.replace("**", "").replace("__", "")
     text = re.sub(r"\*[^*\n]{1,60}\*", "", text)      # *smiles*
     text = re.sub(r"^\s*(#+|[-*•]|\d+\.)\s+", "", text, flags=re.M)  # headings, list markers

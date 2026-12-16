@@ -123,6 +123,7 @@ The free Groq key allows 100 requests a day per model, and anyone with the URL c
 |---|---|
 | 502 / Bad gateway | The route's service is not `http://localhost:7860` (or `http://kurious:7860` for 3c), or the app is still starting: `sudo docker compose logs kurious`. |
 | 404 from the tunnel | The new rule is below the catch-all, or the hostname in the rule doesn't match. |
+| Another site's page instead of Kurious | A wildcard route (`*.<your-domain>`) is listed above the kurious route; routes match top to bottom. Drag kurious above it in the dashboard (or move it up in `config.yml`). Check: `curl -sI https://kurious.<your-domain>` must answer `302` with `location: /Kurious.dc.html`. |
 | DNS error / site can't be reached | No DNS record for `kurious.<your-domain>`: see 3b. |
 | The page shows "demo mode" | The WebSocket did not connect: check `sudo docker compose logs kurious`, then click "demo mode" to retry. |
 | `PermissionError` on `logs/` | Run the `chown` in step 1. |

@@ -12,4 +12,4 @@ Speech recognition project that queries 3-6 words from user then gets calculated
    - The reranker takes ~10–20s to load at startup; `[reranker ready]` is printed when done. The first search waits for it.
 5. Tests: `python test_session.py`, `python test_server.py`, `python test_finalizer.py`, `python test_wiki.py`, `python test_rerank.py` (add `--net` to hit Wikipedia and load the real model).
 
-Requirements and team split live in `docs/`. Search latency goes to `logs/latency.csv`, per-utterance ASR timing (audio length, decode time, RTF) to `logs/asr.csv`.
+Requirements and team split live in `docs/`. Search latency goes to `logs/latency.csv`, per-utterance ASR timing (audio length, decode time, RTF, peak level) to `logs/asr.csv`; the last utterance as heard by the server is saved to `logs/last_utterance.wav`.

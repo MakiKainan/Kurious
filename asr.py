@@ -6,13 +6,16 @@ import asyncio
 import csv
 import itertools
 import json
+import math
 import os
 import re
 import sys
 import threading
 import time
 import urllib.parse
+import wave
 import webbrowser
+from array import array
 
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
@@ -32,7 +35,8 @@ LATENCY_LOG = os.path.join("logs", "latency.csv")
 LATENCY_HEADER = ["timestamp", "backend", "n_words", "query", "wait_ms", "search_ms", "rerank_ms", "total_ms",
                   "requests", "cached", "n_results", "n_filtered", "top_title", "superseded"]
 ASR_LOG = os.path.join("logs", "asr.csv")
-ASR_HEADER = ["timestamp", "session", "mode", "trigger", "n_words", "text", "audio_s", "decode_s", "rtf"]
+ASR_HEADER = ["timestamp", "session", "mode", "trigger", "n_words", "text", "audio_s", "decode_s", "rtf", "peak_dbfs"]
+LAST_WAV = os.path.join("logs", "last_utterance.wav")  # what the server heard, for checking the mic
 
 wiki = None        # set in main(): wiki (full) or wiki_lazy
 BACKEND = "full"
@@ -161,6 +165,7 @@ class Session:
         self.pending = None
         self.searching = False
         self.audio_s = self.decode_s = 0.0
+        self.pcm, self.peak = bytearray(), 0  # current utterance audio, for the level check
 
     @property
     def listening(self):
@@ -184,6 +189,9 @@ class Session:
         done = await asyncio.to_thread(self.rec.AcceptWaveform, pcm)
         self.decode_s += time.perf_counter() - t
         self.audio_s += len(pcm) / 2 / SAMPLE_RATE
+        self.peak = max(self.peak, max(map(abs, array("h", pcm)), default=0))
+        if len(self.pcm) < SAMPLE_RATE * 2 * 30:  # keep up to 30 s
+            self.pcm += pcm
         if done:
             await self._segment(json.loads(self.rec.Result()).get("text", ""))
             if not self.ptt:  # always-listening: silence ends the utterance
@@ -223,15 +231,20 @@ class Session:
 
     async def _end(self, trigger):
         text = " ".join(self.segments)
-        audio_s, decode_s = self.audio_s, self.decode_s
+        audio_s, decode_s, pcm, peak = self.audio_s, self.decode_s, self.pcm, self.peak
         self.audio_s = self.decode_s = 0.0
+        self.pcm, self.peak = bytearray(), 0
         if self.ended:
             return
         self.ended = True
         rtf = decode_s / audio_s if audio_s else 0.0
-        print(f"[session {self.id}] FINAL ({self.mode}): {text}   (audio {audio_s:.1f}s, RTF {rtf:.2f})")
+        dbfs = 20 * math.log10(peak / 32768) if peak else -99.0
+        print(f"[session {self.id}] FINAL ({self.mode}): {text}   (audio {audio_s:.1f}s, RTF {rtf:.2f}, peak {dbfs:.0f} dBFS)")
+        os.makedirs("logs", exist_ok=True)
+        with wave.open(LAST_WAV, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(SAMPLE_RATE); w.writeframes(pcm)
         log_csv(ASR_LOG, ASR_HEADER, [time.strftime("%Y-%m-%d %H:%M:%S"), self.id, self.mode, trigger,
-                                      len(text.split()), text, f"{audio_s:.2f}", f"{decode_s:.3f}", f"{rtf:.3f}"])
+                                      len(text.split()), text, f"{audio_s:.2f}", f"{decode_s:.3f}", f"{rtf:.3f}", f"{dbfs:.1f}"])
         cmd = parse_command(text)
         if cmd:
             self.gen += 1  # the command words were searched live; drop those results

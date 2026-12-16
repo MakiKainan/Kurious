@@ -1,154 +1,76 @@
-"""Bridge server: WebSocket on ws://localhost:8765 and static HTTP server for superfront end."""
+"""One port for everything: static frontend over HTTP and the WebSocket at /ws.
+
+Each WebSocket connection gets its own session from `session_factory(send)`;
+binary frames go to `session.audio(bytes)`, text frames (JSON) to `session.command(dict)`.
+"""
 import asyncio
 import json
 import logging
+import mimetypes
 import os
-import threading
-import webbrowser
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-import websockets
+from websockets.asyncio.server import serve
+from websockets.datastructures import Headers
+from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Response
 
 logger = logging.getLogger("kurious.server")
-
-_clients = set()
-_clients_lock = threading.Lock()
-_command_callback = None
-_loop = None
-_ws_server = None
-_http_server = None
-_ws_thread = None
-_http_thread = None
-_stop_event = None
+INDEX = "/Kurious.dc.html"
 
 
-def set_command_callback(cb):
-    """Sets a callback function for commands received from WebSocket clients."""
-    global _command_callback
-    _command_callback = cb
+def _static(root, path):
+    """HTTP response for a static file under root, or 404. Blocks path traversal."""
+    path = path.split("?", 1)[0]
+    if path in ("", "/"):
+        return Response(302, "Found", Headers([("Location", INDEX), ("Content-Length", "0")]))
+    full = os.path.realpath(os.path.join(root, path.lstrip("/")))
+    if not full.startswith(root + os.sep) or not os.path.isfile(full):
+        return Response(404, "Not Found", Headers([("Content-Type", "text/plain"), ("Content-Length", "9")]), b"not found")
+    with open(full, "rb") as f:
+        body = f.read()
+    ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+    return Response(200, "OK", Headers([("Content-Type", ctype), ("Content-Length", str(len(body))),
+                                        ("Cache-Control", "no-cache")]), body)
 
 
-class _FrontEndHTTPHandler(SimpleHTTPRequestHandler):
-    """Serves the static superfront end folder, routing '/' to Kurious.dc.html."""
+async def serve_forever(session_factory, host="localhost", port=8000, serve_dir="superfront end", ready=None):
+    root = os.path.realpath(serve_dir)
 
-    def __init__(self, *args, directory=None, **kwargs):
-        super().__init__(*args, directory=directory, **kwargs)
+    def process_request(connection, request):
+        if request.path.split("?", 1)[0] == "/ws":
+            return None  # continue with the WebSocket handshake
+        return _static(root, request.path)
 
-    def do_GET(self):
-        if self.path in ("/", ""):
-            self.send_response(302)
-            self.send_header("Location", "/Kurious.dc.html")
-            self.end_headers()
-            return
-        super().do_GET()
-
-    def log_message(self, format, *args):
-        # Suppress noisy HTTP request logging in stdout
-        pass
-
-
-async def _ws_handler(websocket):
-    with _clients_lock:
-        _clients.add(websocket)
-    try:
-        # Send initial state so the UI connects and initializes immediately
-        await websocket.send(json.dumps({"type": "listening"}))
-        async for message in websocket:
+    async def handler(ws):
+        async def send(msg):
             try:
-                data = json.loads(message)
-                if _command_callback:
-                    _command_callback(data)
-            except Exception as e:
-                logger.warning(f"Error handling client message: {e}")
-    except Exception:
-        pass
-    finally:
-        with _clients_lock:
-            _clients.discard(websocket)
+                await ws.send(msg if isinstance(msg, bytes) else json.dumps(msg))
+            except ConnectionClosed:
+                pass
 
-
-async def _run_ws(host, port, stop_evt):
-    global _ws_server
-    async with websockets.serve(_ws_handler, host, port) as server:
-        _ws_server = server
-        await stop_evt.wait()
-
-
-def _ws_worker(host, port, stop_evt, ready_evt):
-    global _loop
-    _loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(_loop)
-    ready_evt.set()
-    try:
-        _loop.run_until_complete(_run_ws(host, port, stop_evt))
-    except Exception as e:
-        logger.error(f"WebSocket server error: {e}")
-    finally:
-        _loop.close()
-
-
-def broadcast(msg):
-    """Thread-safe broadcast of a JSON dictionary to all connected WebSocket clients."""
-    with _clients_lock:
-        if not _clients or _loop is None or not _loop.is_running():
-            return
-        clients_copy = set(_clients)
-    data = json.dumps(msg)
-    _loop.call_soon_threadsafe(lambda: websockets.broadcast(clients_copy, data))
-
-
-def has_clients():
-    """Returns True if there is at least one connected WebSocket client."""
-    with _clients_lock:
-        return len(_clients) > 0
-
-
-def start_server(ws_port=8765, http_port=8000, serve_dir="superfront end", host="localhost", open_browser=True):
-    """Starts both the WebSocket bridge server and the static HTTP server in background threads."""
-    global _http_server, _stop_event, _ws_thread, _http_thread
-
-    # Ensure serve directory exists
-    base_dir = os.path.abspath(serve_dir)
-    if not os.path.exists(base_dir):
-        os.makedirs(base_dir, exist_ok=True)
-
-    # 1. Start WebSocket server
-    _stop_event = asyncio.Event()
-    ready_evt = threading.Event()
-    _ws_thread = threading.Thread(
-        target=_ws_worker, args=(host, ws_port, _stop_event, ready_evt), daemon=True
-    )
-    _ws_thread.start()
-    ready_evt.wait()
-
-    # 2. Start HTTP server
-    def make_handler(*args, **kwargs):
-        return _FrontEndHTTPHandler(*args, directory=base_dir, **kwargs)
-
-    _http_server = ThreadingHTTPServer((host, http_port), make_handler)
-    _http_thread = threading.Thread(target=_http_server.serve_forever, daemon=True)
-    _http_thread.start()
-
-    url = f"http://{host}:{http_port}/Kurious.dc.html"
-    print(f"\n[frontend ready] Web UI: {url} | WebSocket: ws://{host}:{ws_port}")
-
-    if open_browser:
+        session = session_factory(send)
         try:
-            webbrowser.open(url)
-        except Exception:
+            await session.start()
+            async for message in ws:
+                if isinstance(message, bytes):
+                    await session.audio(message)
+                    continue
+                try:
+                    cmd = json.loads(message)
+                except ValueError:
+                    continue
+                if isinstance(cmd, dict):
+                    await session.command(cmd)
+        except ConnectionClosed:
             pass
-
-    return url
-
-
-def stop_server():
-    """Stops both the WebSocket and HTTP servers."""
-    global _http_server, _stop_event, _loop
-    if _stop_event and _loop and _loop.is_running():
-        _loop.call_soon_threadsafe(_stop_event.set)
-    if _http_server:
-        try:
-            _http_server.shutdown()
         except Exception:
-            pass
-        _http_server = None
+            logger.exception("session crashed")
+        finally:
+            session.close()
+
+    async with serve(handler, host, port, process_request=process_request, max_size=2**20):
+        url = f"http://{host}:{port}{INDEX}"
+        print(f"\n[frontend ready] {url}  (WebSocket: ws://{host}:{port}/ws)")
+        if ready:
+            ready(url)
+        await asyncio.Future()  # run until cancelled

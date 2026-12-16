@@ -6,8 +6,9 @@ vosk-model-*/
 cache.db*
 logs/
 
-# generated documents
+# generated documents / course brief
 *.pdf
+*.docx
 
 # Python / tooling
 __pycache__/
@@ -16,3 +17,5 @@ __pycache__/
 venv/
 .vscode/
 .idea/
+
+.env

@@ -3,18 +3,20 @@
 ## Main program
 | File | What it does |
 |---|---|
-| `asr.py` | The app itself. Listens to your mic, turns speech into words, and prints the best Wikipedia article for them. |
+| `asr.py` | The app itself. One session per browser tab: receives the mic audio, turns speech into words with Vosk (push-to-talk or always-listening), handles voice commands, and sends back the best Wikipedia article. |
 | `run_asr.bat` | Double-click to start the app. |
 | `rerank.py` | Picks the best article out of the ones Wikipedia returned: relevant to your words, connects all of them, and is interesting (not obvious). |
 | `wiki.py` | Asks Wikipedia for articles that match your words. The fast version, used by default. |
 | `wiki_lazy.py` | A slow, simple version of `wiki.py`. Only used to compare speed in the report. |
 | `wiki_common.py` | Small helpers both Wikipedia files share (e.g. "is this article about a person?"). |
-| `server.py` | WebSocket bridge (`ws://localhost:8765`) and static HTTP server (`http://localhost:8000`) for the 3D globe frontend. |
+| `server.py` | Serves the 3D globe page and the WebSocket (`/ws`) on one port (`http://localhost:8000`). |
+| `superfront end/mic-worklet.js` | Runs in the browser: turns the microphone into 16 kHz audio chunks for the server. |
 
 ## Tests
 | File | What it checks |
 |---|---|
-| `test_server.py` | HTTP serving of the frontend and WebSocket event broadcasting. |
+| `test_server.py` | Page and WebSocket on one port, one session per browser tab, nothing leaks between tabs. |
+| `test_session.py` | Push-to-talk, always-listening, voice commands, question mode, muting while the app speaks. |
 | `test_finalizer.py` | Words are only used once the speech recognizer is sure of them. |
 | `test_wiki.py` | Wikipedia results come back correctly. |
 | `test_rerank.py` | The best article gets picked and junk pages are thrown out. |
@@ -41,3 +43,5 @@ Safe to delete, it rebuilds itself (first searches will just be slower).
 ## `logs/`
 Every search adds a row to `logs/latency.csv`: what was said, how long each step took, and which article was picked.
 Used for the report's speed measurements. Older files like `latency_20260928_101102.csv` are from before the log format changed.
+
+Every utterance adds a row to `logs/asr.csv`: what was heard, how long the audio was, how long Vosk took to decode it, and the real-time factor (RTF = decode time / audio length; below 1 means faster than real time).

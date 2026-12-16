@@ -36,7 +36,7 @@ a:hover{color:#1b1f2a}
       </sc-if>
       <sc-if value="{{ isDemo }}" hint-placeholder-val="{{ false }}">
         <span style="width:6px;height:6px;border-radius:50%;border:1px solid #6b6f78"></span>
-        <button onClick="{{ reconnect }}" title="Try ws://localhost:8765 again" style="background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#6b6f78;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">demo mode</button>
+        <button onClick="{{ reconnect }}" title="Try to reconnect to the server" style="background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#6b6f78;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">demo mode</button>
       </sc-if>
       <sc-if value="{{ isConnecting }}" hint-placeholder-val="{{ true }}">
         <span style="font-style:italic">connecting…</span>
@@ -96,16 +96,16 @@ a:hover{color:#1b1f2a}
     <sc-if value="{{ isPaused }}" hint-placeholder-val="{{ false }}">
       <button onClick="{{ togglePause }}" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#7a1f2b;border:1.5px solid #7a1f2b;border-radius:6px;box-shadow:0 4px 14px rgba(122,31,43,.32);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#fffdf9;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#5e141e;border-color:#5e141e">
         <span style="font-size:13px">▶</span>
-        <span>Resume Listening</span>
+        <span>{{ resumeLabel }}</span>
       </button>
     </sc-if>
     <sc-if value="{{ notPaused }}" hint-placeholder-val="{{ true }}">
       <button onClick="{{ togglePause }}" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #7a1f2b;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#7a1f2b;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#7a1f2b;color:#fffdf9">
         <span style="font-size:13px">⏸</span>
-        <span>Pause Listening</span>
+        <span>{{ pauseLabelBtn }}</span>
       </button>
     </sc-if>
-    <button onClick="{{ handleStop }}" title="Stop and reveal current article" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">
+    <button onClick="{{ handleStop }}" title="Stop listening and reveal the current article" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#fffdf9;border:1.5px solid #1b1f2a;border-radius:6px;box-shadow:0 3px 10px rgba(60,48,30,.12);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#1b1f2a;color:#fffdf9">
       <span style="font-size:12px">⏹</span>
       <span>Stop &amp; Reveal</span>
     </button>
@@ -159,9 +159,12 @@ class Component extends DCLogic {
       if (e.code !== 'Space') return;
       const tag = (document.activeElement && document.activeElement.tagName) || '';
       if (/INPUT|TEXTAREA/.test(tag)) return;
-      e.preventDefault(); this.togglePause();
+      e.preventDefault();
+      if (this.demo.active) { if (e.type === 'keydown' && !e.repeat) this.togglePause(); return; }
+      if (e.type === 'keydown') { if (!e.repeat) this.setPtt(true); } else this.setPtt(false);
     };
-    window.addEventListener('keydown', this.onKey);
+    window.addEventListener('keydown', this.onKey); window.addEventListener('keyup', this.onKey);
+    window.addEventListener('blur', () => this.setPtt(false));
     window.kurious = { handleEvent: m => this.handleEvent(m) };
     let last = performance.now();
     const loop = now => { if (this.dead) return; const dt = Math.min(0.1, (now - last) / 1000); last = now; this.tickDemo(dt); this.raf = requestAnimationFrame(loop); };
@@ -171,8 +174,8 @@ class Component extends DCLogic {
   }
   componentWillUnmount() {
     this.dead = true; cancelAnimationFrame(this.raf);
-    window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKey);
-    if (this.ws) this.ws.close(); if (this.sceneApi) this.sceneApi.dispose();
+    window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKey); window.removeEventListener('keyup', this.onKey);
+    if (this.ws) this.ws.close(); if (this.sceneApi) this.sceneApi.dispose(); if (this.mic) this.mic.ctx.close();
   }
   componentDidUpdate(pp) {
     this.syncThumb();
@@ -212,7 +215,7 @@ class Component extends DCLogic {
         break;
       case 'listening':
         this.release(); this.pending = null;
-        this.setState({ finals: [], partial: '', paused: false });
+        this.setState({ finals: [], partial: '' });
         break;
       case 'paused':
         this.setState({ paused: !!msg.paused });
@@ -272,10 +275,11 @@ class Component extends DCLogic {
   connect() {
     if (this.ws) return;
     let ws;
-    try { ws = new WebSocket('ws://localhost:8765'); } catch (e) { this.startDemo(); return; }
+    const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + (location.host || 'localhost:8000') + '/ws';
+    try { ws = new WebSocket(url); } catch (e) { this.startDemo(); return; }
     this.ws = ws; let opened = false;
     const fallback = setTimeout(() => { if (!opened) this.startDemo(); }, 1500);
-    ws.onopen = () => { opened = true; clearTimeout(fallback); this.demo.active = false; this.setState({ status: 'live', paused: false }); this.handleEvent({ type: 'listening' }); };
+    ws.onopen = () => { opened = true; clearTimeout(fallback); this.demo.active = false; this.setState({ status: 'live' }); this.handleEvent({ type: 'listening' }); };
     ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } this.handleEvent(m); };
     ws.onerror = () => {};
     ws.onclose = () => { clearTimeout(fallback); this.ws = null; if (this.dead) return; if (opened) this.handleEvent({ type: 'listening' }); this.startDemo(); };
@@ -314,16 +318,42 @@ class Component extends DCLogic {
     while (d.fired < ev.length && ev[d.fired][0] <= d.t) this.handleEvent(ev[d.fired++][1]);
     if (d.t >= d.tl.length) this.loadSession((d.idx + 1) % this.sessions.length);
   }
-  sendCmd(action) {
-    if (this.ws && this.ws.readyState === 1) {
-      this.ws.send(JSON.stringify({ action }));
+  send(msg) {
+    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
+  }
+  // Browser mic -> 16 kHz int16 PCM (mic-worklet.js) -> binary WebSocket frames.
+  // Started on the first key press / click, since browsers only allow audio after a user gesture.
+  // The server decides what to decode (push-to-talk held or always-listening on).
+  async startMic() {
+    if (this.mic) { if (this.mic.ctx.state === 'suspended') this.mic.ctx.resume(); return; }
+    this.mic = {};
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      const ctx = new AudioContext();
+      await ctx.audioWorklet.addModule('./mic-worklet.js');
+      const node = new AudioWorkletNode(ctx, 'mic-16k');
+      node.port.onmessage = e => { if (this.ws && this.ws.readyState === 1) this.ws.send(e.data); };
+      ctx.createMediaStreamSource(stream).connect(node);
+      node.connect(ctx.destination);  // outputs silence; keeps the node pulled by the audio graph
+      this.mic = { ctx, stream, node };
+    } catch (err) {
+      this.mic = null;
+      console.warn('[kurious] microphone unavailable', err);
+      alert('Kurious needs microphone access to listen. Allow it in the browser and try again.');
     }
+  }
+  setPtt(down) {
+    if (this.demo.active || !!this.state.ptt === down) return;
+    if (down) this.startMic();
+    this.setState({ ptt: down });
+    this.send({ type: 'ptt', down });
   }
   togglePause() {
     if (this.demo.active) {
       this.setState(s => ({ paused: !s.paused }));
     } else {
-      this.sendCmd('toggle_pause');
+      if (this.state.paused) this.startMic();
+      this.send({ type: 'auto_listen', on: !!this.state.paused });
     }
   }
   handleStop() {
@@ -331,7 +361,7 @@ class Component extends DCLogic {
       if (this.pending) this.reveal(this.pending);
       this.setState({ paused: true });
     } else {
-      this.sendCmd('stop');
+      this.send({ type: 'stop' });
     }
   }
 
@@ -753,7 +783,9 @@ class Component extends DCLogic {
       nextSession: blur(() => { if (!this.demo.active) this.startDemo(); this.loadSession((this.demo.idx + 1) % this.sessions.length); }),
       togglePause: blur(() => this.togglePause()),
       handleStop: blur(() => this.handleStop()),
-      pauseLabel: s.paused ? 'resume' : 'pause', pauseVerb: s.paused ? 'to resume' : 'to pause',
+      pauseLabel: s.paused ? 'resume' : 'pause',
+      pauseVerb: s.status !== 'live' ? (s.paused ? 'to resume' : 'to pause') : (s.ptt ? 'listening…' : (s.paused ? 'hold to talk' : 'hold to talk · always listening')),
+      resumeLabel: s.status === 'live' ? 'Always Listen' : 'Resume Listening', pauseLabelBtn: s.status === 'live' ? 'Stop Listening' : 'Pause Listening',
       // as many extract lines as the card can hold: card max height minus the fixed parts (header, title, chips, footnotes)
       clampLines: Math.max(4, Math.min(16, Math.floor(((narrow ? s.vh * 0.58 : s.vh - 130) - (s.vh >= 680 ? 400 : 320)) / 30))), roomy: s.vh >= 680,
       sessionNo: ['i', 'ii', 'iii'][s.session] + ' of iii'

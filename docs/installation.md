@@ -191,8 +191,8 @@ then `sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress valid
 
 | Task | Command |
 |---|---|
-| Update to the latest `main` | `git pull && sudo docker compose up -d --build` (code-only rebuild: 1–2 min) |
-| Roll back | `git log --oneline`, then `git checkout <commit> && sudo docker compose up -d --build`; back to latest: `git checkout main && git pull` |
+| Update to the latest `main` | Automatic within 5 min of a push (see *Automatic updates* below). By hand: `git pull && sudo docker compose up -d --build` (code-only rebuild: 1–2 min) |
+| Roll back | Preferred: `git revert <commit>` on the laptop and push; the auto-update deploys it. On the server only: comment out the cron line first (otherwise it moves back to `main` within 5 min), then `git checkout <commit> && sudo docker compose up -d --build`; back to latest: `git checkout main && git pull` and re-enable the cron line |
 | Status | `sudo docker compose ps` (expect `127.0.0.1:7861->7860/tcp`) |
 | Follow the log | `sudo docker compose logs -f kurious` |
 | Restart / stop / start | `sudo docker compose restart` · `sudo docker compose down` · `sudo docker compose up -d` |
@@ -203,6 +203,51 @@ then `sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress valid
 | Find the app folder of a running container | `sudo docker inspect kurious-kurious-1 --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}'` |
 
 Compose commands only see the containers of the folder they are run in. From another folder, `docker compose` says the service is not running even when the site works; use plain `sudo docker ps` / `sudo docker logs <name>` or `cd` to the app folder.
+
+### Automatic updates
+
+A root cron job checks GitHub every 5 minutes. When `main` has new commits it pulls them and rebuilds; otherwise it does nothing. The server pulls rather than GitHub pushing to the server, so no SSH port has to be open. Only `main` deploys: pushing to `feat/pipeline` alone changes nothing on the server.
+
+Prerequisite: `~/kurious` is a git checkout of `britoddd/kurious-person` on `main` with no edited tracked files (`git remote -v && git status -sb`). If the repository is ever made private, the server needs a read-only GitHub deploy key for `git fetch`.
+
+1. Create the script (the `sed` line fills in the real path of `~/kurious`):
+
+   ```bash
+   sudo tee /usr/local/bin/kurious-update >/dev/null <<'EOF'
+   #!/bin/sh
+   # Pull main from GitHub; rebuild and restart Kurious only when something new landed.
+   DIR=/home/YOU/kurious
+   PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+   set -e
+   cd "$DIR"
+   OWNER=$(stat -c %U .)
+   g() { runuser -u "$OWNER" -- git "$@"; }
+   g fetch -q origin main
+   [ "$(g rev-parse HEAD)" = "$(g rev-parse origin/main)" ] && exit 0
+   echo "$(date '+%F %T') updating to $(g log -1 --format='%h %s' origin/main)"
+   g merge -q --ff-only origin/main
+   docker compose up -d --build
+   docker image prune -f >/dev/null
+   EOF
+   sudo sed -i "s|^DIR=.*|DIR=$HOME/kurious|" /usr/local/bin/kurious-update
+   sudo chmod 755 /usr/local/bin/kurious-update
+   ```
+
+2. Run it once by hand: `sudo /usr/local/bin/kurious-update; echo "exit $?"`. Already up to date → no output and `exit 0`.
+3. Schedule it with `sudo crontab -e` and add:
+
+   ```
+   */5 * * * * flock -n /run/kurious-update.lock /usr/local/bin/kurious-update >> /var/log/kurious-update.log 2>&1
+   ```
+
+How it behaves:
+
+- Git runs as the owner of `~/kurious`, so the repository files never become root-owned. Docker runs as root.
+- `--ff-only` refuses to merge if tracked files were edited on the server. The site keeps running the old version, and the reason is written to the log. Fix it with `git status`, then `git checkout -- <file>` or `git stash`.
+- `flock` skips a run while the previous build is still going.
+- `docker image prune` deletes the old image that each rebuild leaves behind, so the disk does not fill up.
+- Check what happened: `sudo tail /var/log/kurious-update.log`.
+- Turn it off: delete or comment out the line in `sudo crontab -e`.
 
 ### Common changes
 

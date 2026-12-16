@@ -60,7 +60,7 @@ mkdir -p logs && sudo chown 1000:1000 logs
 sudo docker compose up -d --build
 ```
 
-Then route a hostname in the tunnel to `localhost:7861`. Full steps, updates and troubleshooting: [docs/installation.md](docs/installation.md).
+Then route a hostname in the tunnel to `localhost:7861`. A cron job on the server pulls `main` and rebuilds within 5 minutes of each push. Full steps, the auto-update setup and troubleshooting: [docs/installation.md](docs/installation.md).
 
 ## Tests
 

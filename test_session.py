@@ -317,6 +317,8 @@ async def test_search_button_and_search_error():
     await s.command({"type": "stop"})  # the Stop & Search button: no spoken "search" needed
     await settle()
     assert s.query == ["napoleon", "war"] and "people" in types(out) and s.choosing
+    st = [m for m in out if isinstance(m, dict) and m["type"] in ("state", "people")]
+    assert st.index({"type": "state", "value": "searching"}) < [m["type"] for m in st].index("people")  # loading line first
     assert not any(m.get("type") == "chat" and "Say search" in m["text"] for m in out if isinstance(m, dict))
     s, out = make()
     real, people.find_people = people.find_people, lambda words: 1 / 0

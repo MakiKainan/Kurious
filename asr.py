@@ -514,6 +514,7 @@ class Session:
         print(f"[session {self.id}] search: {' '.join(self.query)}")
         self.gen += 1
         self.pending = (self.gen, self.query, time.perf_counter())
+        await self.send({"type": "state", "value": "searching"})  # the page shows a loading line until people arrive
         if not self.searching:
             self.searching = True
             asyncio.create_task(self._search_loop())

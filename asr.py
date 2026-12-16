@@ -41,8 +41,9 @@ ASR_LOG = os.path.join("logs", "asr.csv")
 ASR_HEADER = ["timestamp", "session", "mode", "trigger", "n_words", "text", "audio_s", "decode_s", "rtf", "peak_dbfs"]
 LAST_WAV = None  # --save-audio: logs/last_utterance.wav, what the server heard (off by default: NFR-7 privacy)
 
-# A keyword utterance starting with one of these is probably a voice command: don't search it live.
-_COMMAND_START = {"number", "pick", "choose", "back", "go", "stop", "restart", "goodbye"}
+# Keywords are collected as they are heard; saying TRIGGER after them runs the search ("napoleon war
+# russia search"), and RESET drops what was heard so far. So stray speech never starts a search.
+TRIGGER, RESET = "search", "clear"
 _END = ("goodbye", "end conversation")                  # leave the person, back to the five
 _RESTART = ("new search", "start over", "restart")      # clear everything, back to the globe
 _STOP = ("stop", "stop listening")                      # turn always-listening off
@@ -80,6 +81,11 @@ def parse_command(text):
     if t in _STOP:
         return "stop", None
     return None
+
+
+def after_reset(words):
+    """The words after the last RESET ("napoleon war clear einstein" -> ["einstein"])."""
+    return words[len(words) - words[::-1].index(RESET):] if RESET in words else words
 
 
 def log_csv(path, header, row):
@@ -182,19 +188,18 @@ class Session:
         self.segments = []         # final Vosk segments of the current utterance
         self.last_text = ""        # last partial sent
         self.finalizer = WordFinalizer()
-        self.words = []            # keyword query so far
+        self.words = []            # keywords heard so far, waiting for TRIGGER
+        self.query = None          # keywords of the last search run
         self.gen = 0               # bumps whenever older search results become stale
         self.pending = None
         self.searching = False
         self.audio_s = self.decode_s = 0.0
         self.pcm, self.peak = bytearray(), 0  # current utterance audio, for the level check
         self.people = []           # top 5 shown for the current query
-        self.prev_people = []      # list shown before this utterance (restored if it was a command)
         self.person = None         # picked person: card dict + article text + voice
         self.history = []          # chat turns with the picked person, for the LLM
         self.task = None           # running pick/answer (LLM + TTS), cancelled by a newer one
         self.llm_calls = deque()
-        self.command_like = False  # this utterance starts like a voice command: don't search it live
 
     @property
     def listening(self):
@@ -242,7 +247,7 @@ class Session:
         if text == self.last_text:  # Vosk repeats the same partial every chunk while the speaker pauses
             return
         self.last_text = text
-        shown = " ".join(w for w in text.split() if w != "[unk]")
+        shown = " ".join(after_reset([w for w in text.split() if w != "[unk]"]))
         if shown:
             await self.send({"type": "partial", "text": shown})
         if self.mode == "keyword" and not self.choosing:
@@ -253,11 +258,10 @@ class Session:
         self.segments = []
         self.last_text = ""
         self.finalizer = WordFinalizer()
-        self.command_like = False
         await self.send({"type": "state", "value": "listening"})
-        if self.mode == "keyword" and not self.choosing:
-            self.prev_people = self.people
-            self.words = []
+        if self.mode == "keyword" and not self.choosing and self.query is not None:
+            # the last search found nobody: start a fresh query (otherwise words carry over until TRIGGER)
+            self.words, self.query = [], None
             self.gen += 1
             await self.send({"type": "listening"})
 
@@ -271,7 +275,7 @@ class Session:
             await self._emit(self.finalizer.final(text))
 
     async def _end(self, trigger):
-        text = " ".join(self.segments)
+        text = " ".join(after_reset(" ".join(self.segments).split()))
         audio_s, decode_s, pcm, peak = self.audio_s, self.decode_s, self.pcm, self.peak
         self.audio_s = self.decode_s = 0.0
         self.pcm, self.peak = bytearray(), 0
@@ -297,17 +301,17 @@ class Session:
                 n = _NUMBER_WORDS[len(self.people)]
                 self._spawn(self._operator(f"Say a number from one to {n}, or say new search."))
         elif cmd:
-            if self.mode == "keyword":
-                self.gen += 1  # drop any live search of the command words, show the list again
-                self.people = self.prev_people
-                await self.send({"type": "people", "items": self.people})
+            self.words = []
             await self.run_command(*cmd)
         elif self.mode == "question":
             if text:
                 await self.send({"type": "chat", "role": "user", "text": text})
                 self._spawn(self._answer(text))
-        elif self.command_like:  # started like a command ("go karting…") but wasn't one: search it now
-            await self._emit(text.split(), live=False)
+        elif self.query is None:  # no TRIGGER yet: keep the words, remind how to run the search
+            await self.send({"type": "stopped"})
+            await self.send({"type": "state", "value": "idle"})
+            if self.words:
+                await self._operator(f"Say {TRIGGER} to look up: {' '.join(self.words)}. Or say {RESET}.", speak=False)
         elif not (self.searching or self.pending):  # otherwise _search announces when it finishes
             await self._results_ready()
 
@@ -366,7 +370,7 @@ class Session:
             if self.task:
                 self.task.cancel()
             if name == "new_search":
-                self.words, self.people = [], []
+                self.words, self.people, self.query = [], [], None
                 self.gen += 1
                 await self.send({"type": "listening"})
             else:  # back: show the same five again
@@ -471,7 +475,7 @@ class Session:
         """Keyword utterance over and its search done: reveal, and the operator says what to do next."""
         await self.send({"type": "stopped"})
         await self.send({"type": "state", "value": "idle"})
-        if not self.words:
+        if not self.query:
             return
         n = len(self.people)
         self.choosing = n > 0
@@ -481,17 +485,25 @@ class Session:
             if n else "I couldn't find a person for that. Try other words, or say a name."))
 
     # ── search ───────────────────────────────────────────────
-    async def _emit(self, words, live=True):
-        if live and (self.command_like or (not self.words and words and words[0] in _COMMAND_START)):
-            self.command_like = True  # "number two", "go back": wait for the end of the utterance
-            return
-        added = [w for w in words if w not in STOPWORDS]
-        if not added:
-            return
-        self.words.extend(added)
-        await self.send({"type": "query", "words": list(self.words), "new": added[-1]})
+    async def _emit(self, words):
+        """Stable words in order: collect keywords; RESET drops them; TRIGGER runs the search."""
+        for w in words:
+            if w == RESET:
+                self.words = []
+                self.gen += 1
+                await self.send({"type": "listening"})
+            elif w == TRIGGER:
+                if self.words:
+                    await self._launch()
+            elif w not in STOPWORDS:
+                self.words.append(w)
+                await self.send({"type": "query", "words": list(self.words), "new": w})
+
+    async def _launch(self):
+        self.query, self.words = list(self.words), []
+        print(f"[session {self.id}] search: {' '.join(self.query)}")
         self.gen += 1
-        self.pending = (self.gen, list(self.words), time.perf_counter())
+        self.pending = (self.gen, self.query, time.perf_counter())
         if not self.searching:
             self.searching = True
             asyncio.create_task(self._search_loop())

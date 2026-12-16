@@ -952,7 +952,7 @@ class Component extends DCLogic {
       togglePause: blur(() => this.togglePause()),
       handleStop: blur(() => this.handleStop()),
       pauseLabel: s.paused ? 'resume' : 'pause',
-      pauseVerb: s.status !== 'live' ? (s.paused ? 'to resume' : 'to pause') : (s.ptt ? 'listening…' : (s.paused ? 'hold to talk' : 'hold to talk · always listening')),
+      pauseVerb: s.status !== 'live' ? (s.paused ? 'to resume' : 'to pause') : (s.ptt ? 'listening…' : (s.paused ? 'hold to talk' : 'hold to talk · always listening')) + (s.status === 'live' && s.mode !== 'question' && !(s.people && s.people.length) ? ' · end with “search” · “clear” to redo' : ''),
       resumeLabel: s.status === 'live' ? 'Always Listen' : 'Resume Listening', pauseLabelBtn: s.status === 'live' ? 'Stop Listening' : 'Pause Listening',
       // as many extract lines as the card can hold: card max height minus the fixed parts (header, title, chips, footnotes)
       clampLines: Math.max(4, Math.min(16, Math.floor(((narrow ? s.vh * 0.58 : s.vh - 130) - (s.vh >= 680 ? 400 : 320)) / 30))), roomy: s.vh >= 680,

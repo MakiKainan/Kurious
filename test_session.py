@@ -81,12 +81,14 @@ async def test_push_to_talk_keywords():
     await s.command({"type": "ptt", "down": True})
     for _ in range(3):
         await s.audio(b"\0\0" * 1600)
-    s.rec.leftover = "napoleon war russia"
+    assert "people" not in types(out)  # no search until the trigger word
+    s.rec.leftover = "napoleon war russia search"
     await s.command({"type": "ptt", "down": False})
     await settle()
     queries = [m["words"] for m in out if isinstance(m, dict) and m["type"] == "query"]
     assert queries == [["napoleon"], ["napoleon", "war"], ["napoleon", "war", "russia"]], queries
-    assert types(out)[:2] == ["state", "listening"]  # new utterance = new query
+    assert s.query == ["napoleon", "war", "russia"] and types(out).count("people") == 1
+    assert out[0] == {"type": "state", "value": "listening"} and "listening" not in types(out)  # nothing to clear yet
     assert [m["text"] for m in out if isinstance(m, dict) and m["type"] == "partial"] == ["napoleon", "napoleon war", "napoleon war rus"]
     t = types(out)
     assert {"type": "people", "items": CARDS} in out and s.people == CARDS
@@ -109,7 +111,6 @@ async def test_pause_inside_hold_keeps_one_query():
     await s.command({"type": "ptt", "down": False})
     await settle()
     assert s.words == ["volcano", "iceland"]
-    assert types(out).count("listening") == 1
 
 
 async def test_ignored_when_not_listening_or_speaking():
@@ -126,7 +127,7 @@ async def test_always_listening_silence_ends_utterance():
     s, out = make()
     await s.command({"type": "auto_listen", "on": True})
     assert out[-1] == {"type": "paused", "paused": False}
-    FakeRec.script = [("p", "shark"), ("f", "shark ocean"), ("p", "film")]
+    FakeRec.script = [("p", "shark"), ("f", "shark ocean search"), ("p", "film")]
     for _ in range(2):
         await s.audio(b"\0\0")
     await settle()
@@ -134,8 +135,8 @@ async def test_always_listening_silence_ends_utterance():
     await s.command({"type": "playback_done"})  # operator hint played
     assert s.choosing and s.active_rec is s.cmd_rec  # five shown: commands only from now on
     await s.audio(b"\0\0")
-    assert out[-1] == {"type": "partial", "text": "film"} and s.words == ["shark", "ocean"]  # not a new query
-    assert types(out).count("listening") == 1 and types(out).count("query") == 1, types(out)
+    assert out[-1] == {"type": "partial", "text": "film"} and s.query == ["shark", "ocean"]  # not a new query
+    assert "listening" not in types(out) and types(out).count("query") == 2, types(out)
 
 
 async def test_guardrail_while_choosing():
@@ -164,11 +165,12 @@ async def test_guardrail_while_choosing():
     await settle()
     assert not s.choosing and s.people == [] and {"type": "listening"} in out
     out.clear()
-    FakeRec.script = [("p", "volcano"), ("p", "volcano iceland")]
-    for _ in range(2):
+    FakeRec.script = [("p", "volcano"), ("p", "volcano iceland"), ("f", "volcano iceland search")]
+    for _ in range(3):
         await s.audio(b"\0\0")
     await settle()
-    assert [m["words"] for m in out if isinstance(m, dict) and m["type"] == "query"] == [["volcano"]]
+    assert [m["words"] for m in out if isinstance(m, dict) and m["type"] == "query"] == [["volcano"], ["volcano", "iceland"]]
+    assert s.query == ["volcano", "iceland"] and "people" in types(out) and s.choosing
 
 
 async def test_stop_and_goodbye_commands():
@@ -190,16 +192,26 @@ async def test_stop_and_goodbye_commands():
     assert s.mode == "keyword" and s.person is None and s.choosing  # back to the five
 
 
-async def test_command_like_start_is_still_searched():
+async def test_clear_and_forgotten_trigger():
     s, out = make()
-    FakeRec.script = [("p", "go karting")]
+    FakeRec.script = [("p", "napoleon war clear einstein")]
     await s.command({"type": "ptt", "down": True})
     await s.audio(b"\0\0")
-    s.rec.leftover = "go karting champion"
+    assert {"type": "partial", "text": "einstein"} in out and s.words == []  # heard before "clear" is gone; "einstein" not stable yet
+    s.rec.leftover = "napoleon war clear einstein"
     await s.command({"type": "ptt", "down": False})
     await settle()
-    assert [m["words"] for m in out if isinstance(m, dict) and m["type"] == "query"] == [["go", "karting", "champion"]]
-    assert "people" in types(out)
+    assert s.words == ["einstein"] and s.query is None and "people" not in types(out)
+    hint = [m for m in out if isinstance(m, dict) and m["type"] == "chat"][-1]
+    assert hint["role"] == "operator" and "Say search" in hint["text"] and "audio_start" not in types(out)  # text only
+    out.clear()
+    FakeRec.script = [("p", "search")]  # the trigger alone, in the next utterance, runs the kept words
+    await s.command({"type": "ptt", "down": True})
+    await s.audio(b"\0\0")
+    s.rec.leftover = "search"
+    await s.command({"type": "ptt", "down": False})
+    await settle()
+    assert s.query == ["einstein"] and "people" in types(out) and "listening" not in types(out)
 
 
 async def test_voice_command_pick_bio_and_question():
@@ -286,6 +298,11 @@ async def test_stop_reveals_even_when_idle():
     assert out == [{"type": "paused", "paused": True}, {"type": "stopped"}]
 
 
+def test_after_reset():
+    assert asr.after_reset("napoleon war clear einstein".split()) == ["einstein"]
+    assert asr.after_reset("a clear b clear".split()) == [] and asr.after_reset(["x"]) == ["x"]
+
+
 def test_parse_command():
     assert asr.parse_command("number two") == ("pick", 1)
     assert asr.parse_command("the first one") == ("pick", 0)
@@ -306,10 +323,11 @@ def test_parse_command():
 
 if __name__ == "__main__":
     test_parse_command()
+    test_after_reset()
     for t in (test_push_to_talk_keywords, test_pause_inside_hold_keeps_one_query,
               test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance,
               test_guardrail_while_choosing, test_stop_and_goodbye_commands,
-              test_command_like_start_is_still_searched, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
+              test_clear_and_forgotten_trigger, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
               test_bio_falls_back_to_intro, test_barge_in_stops_speech, test_stop_reveals_even_when_idle):
         asyncio.run(t())
         print("ok", t.__name__)

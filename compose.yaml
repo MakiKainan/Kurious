@@ -6,6 +6,9 @@ services:
     restart: unless-stopped
     environment:
       GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY in .env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}             # optional backup LLM when Groq fails; empty = off
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      OPENAI_URL: ${OPENAI_URL:-https://api.openai.com/v1/chat/completions}
     volumes:
       - ./logs:/home/user/app/logs        # keep latency/ASR logs across rebuilds
     ports:

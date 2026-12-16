@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#7a1f2b"/>
+  <circle cx="32" cy="32" r="22" fill="none" stroke="#f6f1e6" stroke-opacity=".28" stroke-width="2"/>
+  <ellipse cx="32" cy="32" rx="10" ry="22" fill="none" stroke="#f6f1e6" stroke-opacity=".28" stroke-width="2"/>
+  <text x="32" y="45" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="38" fill="#f6f1e6">K</text>
+</svg>

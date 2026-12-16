@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kurious</title>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <script src="./support.js"></script>
 </head>
 <body>
@@ -168,10 +170,6 @@ a:hover{color:#1b1f2a}
           <div style="align-self:center;max-width:90%;text-align:center;font-variant-caps:all-small-caps;letter-spacing:.08em;font-size:14.5px;color:#6b6f78">{{ m.text }}</div>
         </sc-if>
       </sc-for>
-    </div>
-    <div style="margin-top:6px;padding:9px 13px;border:1px solid #d9d4c9;border-radius:6px;background:#faf8f3;min-height:24px;font-size:17px;line-height:1.4">
-      <sc-if value="{{ hasQPartial }}" hint-placeholder-val="{{ false }}"><span style="font-style:italic;color:#4a4e57;animation:kFlicker 1.9s ease-in-out infinite">{{ qPartial }}</span></sc-if>
-      <sc-if value="{{ noQPartial }}" hint-placeholder-val="{{ true }}"><span style="color:#9a9ca2;font-style:italic">{{ askHint }}</span></sc-if>
     </div>
   </aside>
 
@@ -505,7 +503,7 @@ class Component extends DCLogic {
     if (this.mic) { if (this.mic.ctx.state === 'suspended') this.mic.ctx.resume(); return; }
     this.mic = {};
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
       const ctx = new AudioContext();
       await ctx.audioWorklet.addModule('./mic-worklet.js');
       const node = new AudioWorkletNode(ctx, 'mic-16k');
@@ -983,8 +981,6 @@ class Component extends DCLogic {
       personBg: this.portraitBg(who.thumbnail), whoMeta: [this.lifespan(facts), facts.citizenship].filter(Boolean).join(' · '),
       voiceLabel: s.voice || 'synthetic',
       chat: s.chat.map(m => ({ text: m.text, isUser: m.role === 'user', isPerson: m.role === 'person', isOp: m.role !== 'user' && m.role !== 'person' })),
-      qPartial: s.qPartial, hasQPartial: !!s.qPartial, noQPartial: !s.qPartial,
-      askHint: s.srvState === 'thinking' ? 'thinking…' : s.srvState === 'speaking' ? 'speaking… (hold space to interrupt)' : 'Hold space and ask a question',
       goBack: blur(() => this.send({ type: 'back' })), newSearch: blur(() => this.send({ type: 'new_search' })),
       hint: s.hint, hasHint: !!s.hint && !s.person,
       hasState: s.status === 'live' && !!stateLabel, stateLabel,

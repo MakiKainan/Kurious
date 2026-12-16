@@ -20,7 +20,7 @@ One place to look up what runs where, on which port, with which model and settin
 | Local development port | `8000` on `localhost` | `python asr.py --port 8000` (default) |
 | App folder on the server | `~/kurious` (a git checkout of the repo) | Where `docker compose` is run; holds `.env` and `logs/` |
 | Compose project / container | project `kurious`, container `kurious-kurious-1`, network `kurious_default` | Named after the app folder |
-| Secrets | `GROQ_API_KEY` | Server: `~/kurious/.env` (chmod 600). Laptop: `.env` in the repo root. Both gitignored |
+| Secrets | `GROQ_API_KEY`, optional backup `OPENAI_API_KEY` | Server: `~/kurious/.env` (chmod 600). Laptop: `.env` in the repo root. Both gitignored |
 | Logs | `logs/asr.csv`, `logs/latency.csv` | Server: `~/kurious/logs/` (mounted into the container) |
 
 **Ports already used by other services on the server:** `7860`. That is why the host port is `7861`. Check before picking a port: `sudo ss -ltnp | grep :<port>` prints nothing if it is free.
@@ -57,6 +57,7 @@ Mic audio, recognition and speech synthesis never leave the server. Only text go
 | Rerank the people found | `sentence-transformers/all-MiniLM-L6-v2` | 22 M params, 90 MB | Server CPU | `%USERPROFILE%\.cache\huggingface` | `/home/user/.cache/huggingface` | Downloaded from Hugging Face on first load (baked into the image at build) | `MODEL_NAME` in `rerank.py` |
 | Bio and answers | `openai/gpt-oss-120b` | ~120 B, mixture of experts | Groq cloud | — | — | API call | `GROQ_MODEL` env var |
 | Fallback when rate-limited (HTTP 429) | `qwen/qwen3.8-27b` | 27 B | Groq cloud | — | — | API call | `GROQ_FALLBACK_MODEL` env var (`""` turns the fallback off) |
+| Backup when Groq fails (dead key, both quotas gone, outage) | `gpt-4.1-mini` (only if `OPENAI_API_KEY` is set) | — | OpenAI cloud | — | — | API call | `OPENAI_MODEL`, `OPENAI_URL` env vars |
 | Speech synthesis | Piper, 8 medium voices | 483 MB | Server CPU | `piper-voices/` in the repo root | `/home/user/app/piper-voices` | `python tts.py --download` (run by the `Dockerfile`) | `OPERATOR_VOICE` and `GROUPS` in `tts.py` |
 
 **Piper voices.** Operator (home page, prompts): `en_US-lessac-medium`. Character voices, picked from Wikidata gender and citizenship: male UK/Commonwealth/Europe → `en_GB-alan-medium`, `en_GB-northern_english_male-medium`; other male → `en_US-ryan-medium`, `en_US-joe-medium`; female UK/Commonwealth/Europe → `en_GB-cori-medium`; other female → `en_US-amy-medium`, `en_US-kristin-medium`; unknown gender → the operator voice.
@@ -69,6 +70,7 @@ Mic audio, recognition and speech synthesis never leave the server. Only text go
 
 | Service | Used for | Address | Key / limit |
 |---|---|---|---|
+| OpenAI (optional backup) | Bio and answers when Groq fails | `https://api.openai.com/v1/chat/completions` (`OPENAI_URL`) | `OPENAI_API_KEY`; paid per token |
 | Groq | Bio and answers | `https://api.groq.com/openai/v1/chat/completions` (`GROQ_URL`) | `GROQ_API_KEY`. Free tier has a daily request limit per model (check console.groq.com → Settings → Limits). The app allows 10 LLM calls per minute per browser session (`LLM_PER_MINUTE` in `asr.py`) |
 | Wikipedia API | Person search, article text | `https://en.wikipedia.org/w/api.php` | No key. Sends `USER_AGENT` from `wiki_common.py` |
 | Wikidata API | Gender, citizenship, birth and death | `https://www.wikidata.org/w/api.php` | No key |
@@ -90,12 +92,15 @@ The container needs outbound HTTPS. Nothing needs to reach the server from outsi
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | `llm.py` | |
 | `GROQ_FALLBACK_MODEL` | `qwen/qwen3.8-27b` | `llm.py` | Has its own quota on Groq; `""` disables |
 | `GROQ_URL` | Groq chat completions URL | `llm.py` | Any OpenAI-compatible endpoint |
+| `OPENAI_API_KEY` | — (off) | `llm.py` | Backup LLM, used only after Groq fails on both models. Optional |
+| `OPENAI_MODEL` | `gpt-4.1-mini` | `llm.py` | Use a non-reasoning chat model |
+| `OPENAI_URL` | `https://api.openai.com/v1/chat/completions` | `llm.py` | Any OpenAI-compatible endpoint; a second Groq key works too (Groq URL + `openai/gpt-oss-120b`) |
 | `TORCH_THREADS` | `4` (image: `2`) | `rerank.py` | CPU threads for MiniLM |
 | `TTS_THREADS` | `2` (image: `2`) | `tts.py` | CPU threads for Piper. Must not exceed the CPUs the container gets, or Piper slows down 10–100× |
 | `KURIOUS_PORT` | `7860` | `compose.yaml` only | Host port on the server (ours: `7861`) |
 | `HF_HOME` | image: `/home/user/.cache/huggingface` | sentence-transformers | Where MiniLM is cached |
 
-Compose passes only `GROQ_API_KEY` into the container. To set another variable on the server, add it under `environment:` in `compose.yaml` (e.g. `GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}`) and put the value in `.env`.
+Compose passes `GROQ_API_KEY` and the three `OPENAI_*` variables into the container. To set another variable on the server, add it under `environment:` in `compose.yaml` (e.g. `GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}`) and put the value in `.env`.
 
 ### Command-line options (`asr.py`)
 
@@ -193,6 +198,7 @@ then `sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress valid
 | Restart / stop / start | `sudo docker compose restart` · `sudo docker compose down` · `sudo docker compose up -d` |
 | Resource use | `sudo docker stats kurious-kurious-1` |
 | Read the logs | `tail -20 logs/asr.csv` · `tail -20 logs/latency.csv` |
+| LLM keys and quota left | `sudo docker compose exec kurious python llm.py --check` (laptop: `py -3.13 llm.py --check`). One tiny request per model; keys are never printed |
 | Check the mic audio the server hears | Add `command: ["python", "asr.py", "--host", "0.0.0.0", "--port", "7860", "--no-browser", "--save-audio"]` under the service, `sudo docker compose up -d`, then listen to `logs/last_utterance.wav`. Remove it afterwards |
 | Find the app folder of a running container | `sudo docker inspect kurious-kurious-1 --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}'` |
 
@@ -237,7 +243,7 @@ Compose commands only see the containers of the folder they are run in. From ano
 | "Search failed: …" message | The container can't reach Wikipedia (DNS, firewall, outbound HTTPS); the message says why |
 | The mic is never requested | Not on HTTPS (or localhost) |
 | Nothing is recognised, or only "the" in `logs/asr.csv` | Wrong or muted microphone in the browser; `peak_dbfs` in `logs/asr.csv` below about −40 |
-| Answers fail with a rate-limit error | Groq daily quota used up on both models; resets the next day |
+| Answers fail with a rate-limit error | Groq daily quota used up on both models and no backup key; resets gradually over the day. Check with `python llm.py --check` |
 | Container keeps restarting | `sudo docker compose logs --tail 40 kurious` shows the traceback |
 
 ## 11. Without the tunnel

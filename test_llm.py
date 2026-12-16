@@ -7,6 +7,8 @@ import urllib.error
 
 import llm
 
+llm._backup_key = lambda: None  # the backup is tested on its own below, whatever the local .env holds
+
 EINSTEIN = {"title": "Albert Einstein", "description": "German-born theoretical physicist",
             "facts": {"gender": "male", "citizenship": "Switzerland", "born": "1879-03-14", "died": "1955-04-18"}}
 INTRO = ("Albert Einstein (14 March 1879 - 18 April 1955) was a German-born theoretical physicist who is "
@@ -104,6 +106,29 @@ def test_429_falls_back_to_second_model():
         assert False, "should raise"
     except llm.LLMError:
         assert models == [llm.MODEL]                    # only 429 triggers fallback
+
+
+def test_backup_when_groq_fails():
+    calls = []
+
+    def dead(payload, backup=False):
+        calls.append((payload["model"], backup, "max_completion_tokens" in payload))
+        if not backup:
+            raise urllib.error.HTTPError(llm.URL, 401, "Unauthorized", {}, None)  # dead key
+        return {"choices": [{"message": {"content": "From the backup."}}]}
+    llm._send, llm._backup_key = dead, lambda: "backup-key"
+    try:
+        assert llm.answer(EINSTEIN, PASSAGES, [], "hi") == "From the backup."
+        assert calls == [(llm.MODEL, False, False), (llm.BACKUP_MODEL, True, "api.openai.com" in llm.BACKUP_URL)]
+        calls.clear()
+        llm._backup_key = lambda: None  # no backup configured: the Groq error comes through
+        try:
+            llm.answer(EINSTEIN, PASSAGES, [], "hi")
+            assert False, "should raise"
+        except llm.LLMError as e:
+            assert "401" in str(e) and calls == [(llm.MODEL, False, False)]
+    finally:
+        llm._backup_key = lambda: None
 
 
 def test_empty_reply_retried_once():

@@ -3,6 +3,9 @@
 bio(person, intro) -> str
 answer(person, context, history, question) -> str
 Both raise LLMError on any failure (no key, timeout, HTTP error, rate limit).
+
+Order: GROQ MODEL -> (429) GROQ FALLBACK_MODEL -> (any failure) the backup provider, if OPENAI_API_KEY is set.
+`python llm.py --check` calls each one once and prints its status and remaining quota.
 """
 import json
 import os
@@ -14,6 +17,10 @@ import urllib.request
 URL = os.environ.get("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
 MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 FALLBACK_MODEL = os.environ.get("GROQ_FALLBACK_MODEL", "qwen/qwen3.8-27b")  # own quota on Groq; "" disables
+# Backup when Groq fails (key dead, quota gone on both models, outage). Any OpenAI-compatible endpoint works,
+# e.g. a second Groq key: OPENAI_URL=<Groq URL>, OPENAI_MODEL=openai/gpt-oss-120b.
+BACKUP_URL = os.environ.get("OPENAI_URL", "https://api.openai.com/v1/chat/completions")
+BACKUP_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini")  # a non-reasoning chat model
 TIMEOUT = 15          # seconds per request
 HISTORY = 12          # messages kept = last 6 Q&A turns (FR-20)
 MAX_RETRY_WAIT = 10   # seconds; a longer retry-after on 429 fails immediately
@@ -27,25 +34,40 @@ class RateLimited(LLMError):
     pass
 
 
-def _key():
-    key = os.environ.get("GROQ_API_KEY")
-    if key:
-        return key
+def _env(name):
+    """Environment variable, else the line in .env next to this file; None if unset or empty."""
+    if os.environ.get(name):
+        return os.environ[name]
     env = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
     if os.path.exists(env):
         for line in open(env, encoding="utf-8"):
-            name, _, value = line.strip().partition("=")
-            if name.strip() == "GROQ_API_KEY" and value.strip():
+            key, _, value = line.strip().partition("=")
+            if key.strip() == name and value.strip():
                 return value.strip().strip("'\"")
-    raise LLMError("GROQ_API_KEY is not set")
+    return None
 
 
-def _http(payload):
-    req = urllib.request.Request(URL, data=json.dumps(payload).encode(), headers={
-        "Authorization": "Bearer " + _key(),
+def _key():
+    key = _env("GROQ_API_KEY")
+    if not key:
+        raise LLMError("GROQ_API_KEY is not set")
+    return key
+
+
+def _backup_key():
+    return _env("OPENAI_API_KEY")
+
+
+def _request(url, key, payload):
+    return urllib.request.Request(url, data=json.dumps(payload).encode(), headers={
+        "Authorization": "Bearer " + key,
         "Content-Type": "application/json",
         "User-Agent": "Kurious/1.0 (university project)",  # Groq's edge rejects Python's default UA
     })
+
+
+def _http(payload, backup=False):
+    req = _request(BACKUP_URL, _backup_key(), payload) if backup else _request(URL, _key(), payload)
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         return json.load(r)
 
@@ -63,21 +85,30 @@ def _extra(model):
 
 
 def _chat(messages, max_tokens):
-    """MODEL first; if it stays rate limited (429, incl. daily quota) try FALLBACK_MODEL once."""
+    """MODEL first; if it stays rate limited (429, incl. daily quota) try FALLBACK_MODEL once;
+    if Groq still fails for any reason, the backup provider once."""
     try:
-        return _call(MODEL, messages, max_tokens)
-    except RateLimited:
-        if not FALLBACK_MODEL or FALLBACK_MODEL == MODEL:
+        try:
+            return _call(MODEL, messages, max_tokens)
+        except RateLimited:
+            if not FALLBACK_MODEL or FALLBACK_MODEL == MODEL:
+                raise
+            return _call(FALLBACK_MODEL, messages, max_tokens)
+    except LLMError as e:
+        if not _backup_key():
             raise
-        return _call(FALLBACK_MODEL, messages, max_tokens)
+        print(f"[llm] Groq failed ({e}); using the backup {BACKUP_MODEL}")
+        return _call(BACKUP_MODEL, messages, max_tokens, backup=True)
 
 
-def _call(model, messages, max_tokens):
+def _call(model, messages, max_tokens, backup=False):
     payload = {"model": model, "messages": messages, "temperature": 0.3,
                "max_tokens": max_tokens, **_extra(model)}
+    if backup and "api.openai.com" in BACKUP_URL:  # OpenAI renamed the limit
+        payload["max_completion_tokens"] = payload.pop("max_tokens")
     for attempt in (0, 1):
         try:
-            data = _send(payload)
+            data = _send(payload, backup=True) if backup else _send(payload)
         except urllib.error.HTTPError as e:
             if e.code == 429 and attempt == 0:
                 try:
@@ -169,3 +200,34 @@ def answer(person, context, history, question):
              if m.get("role") in ("user", "assistant")]
     msgs.append({"role": "user", "content": question})
     return _chat(msgs, max_tokens=800)
+
+
+def check():
+    """One tiny request to each configured model: HTTP status and requests left today. Keys are never printed."""
+    groq = _env("GROQ_API_KEY")
+    for name, url, key, model in (("groq", URL, groq, MODEL), ("groq fallback", URL, groq, FALLBACK_MODEL),
+                                  ("backup", BACKUP_URL, _backup_key(), BACKUP_MODEL)):
+        if not key or not model:
+            print(f"{name:13s} {model or '-'}: not configured")
+            continue
+        limit = "max_completion_tokens" if "api.openai.com" in url else "max_tokens"
+        req = _request(url, key, {"model": model, "messages": [{"role": "user", "content": "Say ok."}], limit: 16})
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+                status, h = r.status, r.headers
+        except urllib.error.HTTPError as e:
+            status, h = e.code, e.headers
+        except (urllib.error.URLError, OSError) as e:
+            print(f"{name:13s} {model}: unreachable ({e})")
+            continue
+        left = h.get("x-ratelimit-remaining-requests")
+        quota = f", {left}/{h.get('x-ratelimit-limit-requests')} requests left, full again in {h.get('x-ratelimit-reset-requests')}" if left else ""
+        print(f"{name:13s} {model}: HTTP {status}{' OK' if status == 200 else ''}{quota}")
+
+
+if __name__ == "__main__":
+    import sys
+    if "--check" in sys.argv:
+        check()
+    else:
+        print("usage: python llm.py --check")

@@ -192,7 +192,7 @@ def related(pageid, text):
         seen.add(target)
         data, _ = _client()._get({**_Q, "titles": target, "redirects": 1, "prop": "extracts|pageimages|description|pageprops",
                                   "exintro": 1, "explaintext": 1, "exsentences": 2, "piprop": "thumbnail",
-                                  "pithumbsize": 200, "ppprop": "disambiguation"})
+                                  "pithumbsize": 200, "pilicense": "any", "ppprop": "disambiguation"})  # any: film posters are non-free
         p = data.get("query", {}).get("pages", [{}])[0]
         if p.get("missing") or "disambiguation" in p.get("pageprops", {}) or p.get("title") is None:
             continue

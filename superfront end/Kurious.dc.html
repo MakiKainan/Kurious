@@ -41,10 +41,20 @@ a:hover{color:#1b1f2a}
       <sc-if value="{{ isConnecting }}" hint-placeholder-val="{{ true }}">
         <span style="font-style:italic">connecting…</span>
       </sc-if>
+      <sc-if value="{{ hasState }}" hint-placeholder-val="{{ false }}">
+        <span style="color:#d9d4c9">·</span>
+        <span aria-live="polite" style="color:#7a1f2b;font-style:italic;animation:kFlicker 1.9s ease-in-out infinite">{{ stateLabel }}</span>
+      </sc-if>
     </div>
   </header>
+  <sc-if value="{{ hasLatency }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;top:64px;right:32px;font-size:13.5px;letter-spacing:.04em;color:#6b6f78;font-variant-numeric:oldstyle-nums;pointer-events:none;white-space:nowrap">{{ latencyText }}</div>
+  </sc-if>
 
   <div aria-live="polite" style="position:absolute;left:{{ lineLeft }};top:{{ lineTop }};translate:-50% 0;opacity:{{ lineOpacity }};transition:left 1.2s ease-in-out, top 1.2s ease-in-out, opacity .6s ease-in-out;width:{{ lineWidth }};display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;pointer-events:none">
+    <sc-if value="{{ hasHint }}" hint-placeholder-val="{{ false }}">
+      <div style="font-style:italic;font-size:19px;line-height:1.3;color:#7a1f2b">{{ hint }}</div>
+    </sc-if>
     <sc-if value="{{ showPrompt }}" hint-placeholder-val="{{ true }}">
       <div style="font-family:'Pinyon Script',cursive;font-size:36px;line-height:1.2;color:#6b6f78">Speak, and follow the thread…</div>
     </sc-if>
@@ -92,6 +102,73 @@ a:hover{color:#1b1f2a}
     <sc-if value="{{ roomy }}" hint-placeholder-val="{{ true }}"><div style="margin-top:10px;font-variant-caps:all-small-caps;letter-spacing:.08em;font-size:14px;color:#6b6f78">from the words <span style="font-variant-caps:normal;letter-spacing:0;font-style:italic;color:#1b1f2a;font-size:15.5px">{{ sourceWords }}</span></div></sc-if>
   </aside>
 
+  <aside role="region" aria-label="People found" aria-live="polite" style="position:absolute;left:{{ cardLeft }};right:{{ cardRight }};top:{{ cardTop }};bottom:{{ cardBottom }};width:{{ cardWidth }};max-height:{{ cardMaxH }};overflow:auto;box-sizing:border-box;translate:{{ peopleTranslate }};opacity:{{ peopleOpacity }};pointer-events:{{ peopleEvents }};transition:opacity .6s ease-in-out, translate 1s ease-in-out;background:#fffdf9;border:1px solid #d9d4c9;box-shadow:0 22px 44px -28px rgba(60,48,30,.35);padding:24px 30px 18px">
+    <div style="display:flex;align-items:center;gap:12px;font-variant-caps:all-small-caps;letter-spacing:.12em;font-size:14px;color:#6b6f78">
+      <span>the thread leads to these lives</span>
+      <span style="flex:1;height:1px;background:#d9d4c9"></span>
+    </div>
+    <sc-if value="{{ noPeople }}" hint-placeholder-val="{{ false }}">
+      <div style="padding:26px 4px 12px;text-align:center">
+        <div style="font-family:'Cormorant Garamond',serif;font-style:italic;font-size:30px;color:#1b1f2a">No person found</div>
+        <div style="margin-top:6px;font-size:18px;color:#6b6f78">The thread went cold. Try other words: a place, a field, an era.</div>
+      </div>
+    </sc-if>
+    <div style="margin-top:8px;display:flex;flex-direction:column">
+      <sc-for list="{{ people }}" as="p" hint-placeholder-count="0">
+        <button onClick="{{ p.pick }}" title="{{ p.tip }}" style="display:grid;grid-template-columns:40px 64px minmax(0,1fr);gap:14px;align-items:center;width:100%;text-align:left;background:none;border:0;border-top:1px solid #ece7de;padding:10px 6px;font:inherit;color:#1b1f2a;cursor:pointer;transition:background .18s ease" style-hover="background:#f5efe4">
+          <span style="font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:500;font-size:40px;line-height:1;text-align:center;color:#7a1f2b">{{ p.n }}</span>
+          <span style="display:block;width:64px;height:64px;border:1px solid #d9d4c9;background:{{ p.bg }};filter:sepia(.08)"></span>
+          <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+            <span style="font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:500;font-size:25px;line-height:1.1">{{ p.title }}</span>
+            <span style="font-variant-caps:all-small-caps;letter-spacing:.06em;font-size:16px;line-height:1.25;color:#6b6f78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ p.description }}</span>
+          </span>
+        </button>
+      </sc-for>
+    </div>
+    <sc-if value="{{ hasPeople }}" hint-placeholder-val="{{ false }}">
+      <div style="margin-top:6px;padding-top:10px;border-top:1px solid #d9d4c9;font-size:15px;color:#6b6f78">Say <em style="color:#1b1f2a">“number two”</em>, or click a name.</div>
+    </sc-if>
+  </aside>
+
+  <aside role="region" aria-label="Conversation" style="position:absolute;left:{{ cardLeft }};right:{{ cardRight }};top:{{ cardTop }};bottom:{{ cardBottom }};width:{{ cardWidth }};height:{{ cardMaxH }};box-sizing:border-box;display:flex;flex-direction:column;translate:{{ personTranslate }};opacity:{{ personOpacity }};pointer-events:{{ personEvents }};transition:opacity .6s ease-in-out, translate 1s ease-in-out;background:#fffdf9;border:1px solid #d9d4c9;box-shadow:0 22px 44px -28px rgba(60,48,30,.35);padding:22px 30px 16px">
+    <div style="display:flex;align-items:center;gap:14px;font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:15px">
+      <button onClick="{{ goBack }}" style="background:none;border:0;border-bottom:1px solid #d9d4c9;padding:1px 0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">← back to the five</button>
+      <button onClick="{{ newSearch }}" style="background:none;border:0;border-bottom:1px solid #d9d4c9;padding:1px 0;font:inherit;letter-spacing:inherit;font-variant-caps:all-small-caps;color:#1b1f2a;cursor:pointer;white-space:nowrap" style-hover="color:#7a1f2b">new search</button>
+      <span style="flex:1;height:1px;background:#d9d4c9"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:18px;align-items:start;margin-top:14px">
+      <div style="width:96px;height:96px;border:1px solid #d9d4c9;background:{{ personBg }};filter:sepia(.08)"></div>
+      <div style="min-width:0">
+        <h2 style="margin:0;font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:500;font-size:36px;line-height:1.05;color:#1b1f2a;text-wrap:balance">{{ who.title }}</h2>
+        <div style="margin-top:4px;font-variant-caps:all-small-caps;letter-spacing:.06em;font-size:17px;line-height:1.3;color:#6b6f78">{{ who.description }}</div>
+        <div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:15.5px;color:#4a4e57;font-variant-numeric:oldstyle-nums">
+          <span>{{ whoMeta }}</span>
+          <a href="{{ who.url }}" target="_blank" rel="noopener" style="font-variant-caps:all-small-caps;letter-spacing:.1em;color:#7a1f2b;text-decoration:none;border-bottom:1px solid #dcc6c3">Wikipedia →</a>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:10px;font-size:13.5px;line-height:1.4;color:#6b6f78"><span style="font-variant-caps:all-small-caps;letter-spacing:.08em;color:#1b1f2a">voice · {{ voiceLabel }}</span> — Synthetic voice chosen to fit, not the real person's voice. Content from Wikipedia.</div>
+    <div ref="{{ chatRef }}" aria-live="polite" style="flex:1;min-height:80px;overflow:auto;margin-top:10px;padding:12px 2px 6px;border-top:1px solid #d9d4c9;display:flex;flex-direction:column;gap:10px">
+      <sc-for list="{{ chat }}" as="m" hint-placeholder-count="0">
+        <sc-if value="{{ m.isUser }}" hint-placeholder-val="{{ false }}">
+          <div style="align-self:flex-end;max-width:80%;background:#f1ebdf;border-radius:12px 12px 2px 12px;padding:7px 13px;font-size:17.5px;line-height:1.4;font-style:italic;color:#1b1f2a">{{ m.text }}</div>
+        </sc-if>
+        <sc-if value="{{ m.isPerson }}" hint-placeholder-val="{{ false }}">
+          <div style="align-self:flex-start;max-width:88%;background:#fff;border:1px solid #e3ddd1;border-radius:12px 12px 12px 2px;padding:8px 14px;font-size:18px;line-height:1.5;color:#1b1f2a;text-wrap:pretty;font-variant-numeric:oldstyle-nums">{{ m.text }}</div>
+        </sc-if>
+        <sc-if value="{{ m.isOp }}" hint-placeholder-val="{{ false }}">
+          <div style="align-self:center;max-width:90%;text-align:center;font-variant-caps:all-small-caps;letter-spacing:.08em;font-size:14.5px;color:#6b6f78">{{ m.text }}</div>
+        </sc-if>
+      </sc-for>
+    </div>
+    <div style="margin-top:6px;padding:9px 13px;border:1px solid #d9d4c9;border-radius:6px;background:#faf8f3;min-height:24px;font-size:17px;line-height:1.4">
+      <sc-if value="{{ hasQPartial }}" hint-placeholder-val="{{ false }}"><span style="font-style:italic;color:#4a4e57;animation:kFlicker 1.9s ease-in-out infinite">{{ qPartial }}</span></sc-if>
+      <sc-if value="{{ noQPartial }}" hint-placeholder-val="{{ true }}"><span style="color:#9a9ca2;font-style:italic">{{ askHint }}</span></sc-if>
+    </div>
+  </aside>
+
+  <div role="alert" style="position:absolute;left:50%;top:20px;translate:-50% 0;opacity:{{ errOpacity }};transition:opacity .4s ease-in-out;pointer-events:none;z-index:30;background:#7a1f2b;color:#fffdf9;border-radius:6px;padding:7px 16px;font-size:16px;box-shadow:0 4px 14px rgba(122,31,43,.32);max-width:60vw">{{ errText }}</div>
+
   <div style="position:absolute;left:32px;bottom:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:15px;color:#6b6f78;z-index:20;pointer-events:auto">
     <sc-if value="{{ isPaused }}" hint-placeholder-val="{{ false }}">
       <button onClick="{{ togglePause }}" style="display:inline-flex;align-items:center;gap:8px;padding:9px 20px;background:#7a1f2b;border:1.5px solid #7a1f2b;border-radius:6px;box-shadow:0 4px 14px rgba(122,31,43,.32);font:inherit;font-weight:600;letter-spacing:.12em;font-variant-caps:all-small-caps;color:#fffdf9;cursor:pointer;white-space:nowrap;transition:all .18s ease" style-hover="background:#5e141e;border-color:#5e141e">
@@ -123,8 +200,10 @@ a:hover{color:#1b1f2a}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;quality&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;balanced&quot;,&quot;high&quot;],&quot;default&quot;:&quot;balanced&quot;,&quot;tsType&quot;:&quot;'light'|'balanced'|'high'&quot;,&quot;section&quot;:&quot;Rendering&quot;},&quot;accent&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;gold leaf&quot;,&quot;oxblood&quot;],&quot;default&quot;:&quot;gold leaf&quot;,&quot;tsType&quot;:&quot;'gold leaf'|'oxblood'&quot;,&quot;section&quot;:&quot;Highlight&quot;},&quot;slotFlourish&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Highlight&quot;}}">
 class Component extends DCLogic {
-  state = { status: 'connecting', finals: [], partial: '', article: null, also: [], words: [], revealed: false, swapping: false, paused: false, session: 0, vw: 1200, vh: 800, layout: null };
-  hostRef = React.createRef(); grainRef = React.createRef(); hereRef = React.createRef();
+  state = { status: 'connecting', finals: [], partial: '', article: null, also: [], words: [], revealed: false, swapping: false, paused: false, session: 0, vw: 1200, vh: 800, layout: null,
+    mode: 'keyword', people: null, person: null, voice: '', chat: [], qPartial: '', srvState: '', lat: {}, hint: '', err: '' };
+  hostRef = React.createRef(); grainRef = React.createRef(); hereRef = React.createRef(); chatRef = React.createRef();
+  ended = true; pendingPeople = null; auds = [];
   alsoRef0 = React.createRef(); alsoRef1 = React.createRef();
   thumbRef = el => { this.thumbEl = el; this.syncThumb(); };
   syncThumb() { const el = this.thumbEl, src = this.state.article && this.state.article.thumbnail; if (el && src && el.getAttribute('src') !== src) el.setAttribute('src', src); }
@@ -179,21 +258,28 @@ class Component extends DCLogic {
   }
   componentDidUpdate(pp) {
     this.syncThumb();
+    const c = this.chatRef.current, s = this.state;
+    if (c && (this.seenChat !== s.chat || this.seenQ !== s.qPartial)) { this.seenChat = s.chat; this.seenQ = s.qPartial; c.scrollTop = c.scrollHeight; }
     const S = this.sceneApi; if (!S) return;
+    const side = !!(this.state.people || this.state.person);  // globe steps aside for the people / person panel
+    if (side !== !!this.sideOn) { this.sideOn = side; S.setSide(side); }
     if (pp.accent !== this.props.accent) S.setAccent(this.props.accent);
     if (pp.quality !== this.props.quality) S.setQuality(this.props.quality);
   }
 
   // ─────────────────────────────────────────────────────────────
   //  EVENT CONTRACT — the only entry point for the backend.
-  //  partial · query · article · stopped · listening
-  //  (also exposed as window.kurious.handleEvent)
+  //  partial · query · article · stopped · listening · paused · mode
+  //  people · person · chat · state · latency · error · audio_start/end
+  //  (binary audio frames go to audioFrame; also exposed as window.kurious.handleEvent)
   // ─────────────────────────────────────────────────────────────
   handleEvent(msg) {
     if (!msg || !msg.type) return;
     const S = this.sceneApi;
     switch (msg.type) {
       case 'partial': {
+        if (this.state.mode === 'question') { this.setState({ qPartial: String(msg.text || '') }); break; }
+        this.ended = false;
         if (this.state.revealed || this.state.article) this.release();
         const prev = this.state.partial || '', next = String(msg.text || '');
         let i = 0; while (i < prev.length && i < next.length && prev[i] === next[i]) i++;
@@ -210,18 +296,93 @@ class Component extends DCLogic {
         this.pending = msg; this.prefetch(msg.title);
         break;
       case 'stopped':
-        this.setState({ paused: true });
+        if (this.demo.active) this.setState({ paused: true });  // live: the server says so with `paused`
+        this.ended = true;
         if (this.pending) this.reveal(this.pending);
+        if (this.pendingPeople) this.setState({ people: this.pendingPeople });
         break;
       case 'listening':
-        this.release(); this.pending = null;
-        this.setState({ finals: [], partial: '' });
+        this.release(); this.pending = null; this.pendingPeople = null; this.ended = false;
+        this.setState({ finals: [], partial: '', people: null, person: null, chat: [], qPartial: '', mode: 'keyword', hint: '', lat: {} });
         break;
       case 'paused':
         this.setState({ paused: !!msg.paused });
         break;
+      case 'people':  // shown once the utterance has ended, like the article reveal
+        this.pendingPeople = (Array.isArray(msg.items) ? msg.items : []).slice(0, 5);
+        if (this.ended) this.setState({ people: this.pendingPeople });
+        break;
+      case 'person':
+        this.setState({ person: msg.person || {}, voice: String(msg.voice || ''), chat: [], qPartial: '', mode: 'question', hint: '' });
+        break;
+      case 'chat': {
+        const m = { role: msg.role, text: String(msg.text || '') };
+        if (m.role === 'operator' && !this.state.person) { this.setState({ hint: m.text }); break; }
+        this.setState(s => ({ chat: s.chat.concat(m), qPartial: m.role === 'user' ? '' : s.qPartial, lat: m.role === 'user' ? {} : s.lat }));
+        break;
+      }
+      case 'mode':
+        if (msg.mode === 'keyword') { this.stopAudio(); this.setState({ mode: 'keyword', person: null, chat: [], qPartial: '' }); }
+        else this.setState({ mode: msg.mode, hint: '' });
+        break;
+      case 'state':
+        this.setState({ srvState: String(msg.value || '') });
+        break;
+      case 'latency':
+        this.setState(s => ({ lat: { ...s.lat, [msg.stage]: msg.ms } }));
+        break;
+      case 'error':
+        this.setState({ err: String(msg.message || 'Something went wrong') });
+        clearTimeout(this.errT); this.errT = setTimeout(() => this.setState({ err: '' }), 4000);
+        break;
+      case 'audio_start': this.audioStart(); break;
+      case 'audio_end': this.audioEnd(); break;
     }
   }
+
+  // ── spoken audio: each binary frame is one WAV sentence, played back to back ──
+  outCtx() {
+    if (!this.out) this.out = new AudioContext();
+    if (this.out.state === 'suspended') this.out.resume();
+    return this.out;
+  }
+  audioStart() {
+    const ctx = this.outCtx(), prev = this.auds[this.auds.length - 1];
+    // a new utterance queues behind any still playing
+    this.auds.push({ at: prev ? prev.at : 0, chain: prev ? prev.chain : Promise.resolve(), srcs: [], pending: 0, ended: false, ctx });
+  }
+  audioFrame(buf) {
+    const a = this.auds[this.auds.length - 1];
+    if (!a || a.ended) return;  // no audio_start (or after barge-in): drop
+    a.pending++;
+    const dec = a.ctx.decodeAudioData(buf).catch(err => { console.warn('[kurious] bad audio frame', err); return null; });
+    a.chain = a.chain.then(() => dec).then(b => {
+      a.pending--;
+      if (b && this.auds.includes(a)) {
+        const src = a.ctx.createBufferSource(); src.buffer = b; src.connect(a.ctx.destination);
+        const t = Math.max(a.ctx.currentTime + 0.03, a.at); src.start(t); a.at = t + b.duration;
+        a.srcs.push(src); src.onended = () => { a.srcs = a.srcs.filter(x => x !== src); this.audioCheck(a); };
+      }
+      this.audioCheck(a);
+    });
+  }
+  audioEnd() {
+    const a = this.auds[this.auds.length - 1];
+    if (!a || a.ended) return;
+    a.ended = true; this.audioCheck(a);
+  }
+  audioCheck(a) {
+    if (!a.ended || a.pending || a.srcs.length || !this.auds.includes(a)) return;
+    this.auds = this.auds.filter(x => x !== a);
+    this.send({ type: 'playback_done' });
+  }
+  stopAudio() {  // barge-in: silence everything now and tell the server
+    if (!this.auds.length) return;
+    this.auds.forEach(a => { a.ended = true; a.srcs.forEach(s => { s.onended = null; try { s.stop(); } catch (e) {} }); });
+    this.auds = [];
+    this.send({ type: 'playback_done' });
+  }
+  pick(i) { this.outCtx(); this.send({ type: 'pick', index: i }); }
   // ─────────────────────────────────────────────────────────────
 
   wikiUrl(t) { return 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(t || '').replace(/ /g, '_')); }
@@ -277,10 +438,11 @@ class Component extends DCLogic {
     let ws;
     const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + (location.host || 'localhost:8000') + '/ws';
     try { ws = new WebSocket(url); } catch (e) { this.startDemo(); return; }
+    ws.binaryType = 'arraybuffer';  // server binary frames are WAV audio
     this.ws = ws; let opened = false;
     const fallback = setTimeout(() => { if (!opened) this.startDemo(); }, 1500);
     ws.onopen = () => { opened = true; clearTimeout(fallback); this.demo.active = false; this.setState({ status: 'live' }); this.handleEvent({ type: 'listening' }); };
-    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } this.handleEvent(m); };
+    ws.onmessage = e => { if (typeof e.data !== 'string') { this.audioFrame(e.data); return; } let m; try { m = JSON.parse(e.data); } catch (err) { return; } this.handleEvent(m); };
     ws.onerror = () => {};
     ws.onclose = () => { clearTimeout(fallback); this.ws = null; if (this.dead) return; if (opened) this.handleEvent({ type: 'listening' }); this.startDemo(); };
   }
@@ -344,7 +506,7 @@ class Component extends DCLogic {
   }
   setPtt(down) {
     if (this.demo.active || !!this.state.ptt === down) return;
-    if (down) this.startMic();
+    if (down) { this.startMic(); this.stopAudio(); }
     this.setState({ ptt: down });
     this.send({ type: 'ptt', down });
   }
@@ -746,6 +908,7 @@ class Component extends DCLogic {
     this.sceneApi = {
       impulse: m => { const k = reduced ? 0.15 : 1; st.yawV = Math.min(3.2, st.yawV + (0.35 + 1.5 * m) * k); st.pitchV += (rnd() * 2 - 1) * 0.5 * m * k; st.rollV += (rnd() * 2 - 1) * 0.35 * m * k; },
       inkWord, reveal, release,
+      setSide: on => { st.revealedView = on; viewTargets(); emitLayout(); },
       swap: k => { if (hl) hl.pulse = st.time; orbs[k].pulse = st.time; },
       setAccent, setQuality: q => { renderer.setPixelRatio(dprFor(q)); resize(); },
       dispose: () => { renderer.setAnimationLoop(null); ro.disconnect(); cv.removeEventListener('click', onClick); cv.removeEventListener('pointermove', onMove); renderer.dispose(); cv.remove(); }
@@ -762,13 +925,18 @@ class Component extends DCLogic {
     const f = v => (v == null || isNaN(v)) ? '—' : Number(v).toFixed(2);
     const L = s.layout || { cx: s.vw / 2, lineY: s.vh * 0.8 };
     const blur = fn => e => { if (e && e.currentTarget) e.currentTarget.blur(); fn(); };
+    const personOn = !!s.person, peopleOn = !!s.people && !personOn, side = personOn || peopleOn;
+    const slide = on => narrow ? (on ? '0 0' : '0 105%') : (on ? '0 calc(-50% + 30px)' : '0 calc(-50% + 44px)');
+    const who = s.person || {}, facts = who.facts || {};
+    const stateLabel = { listening: 'listening', thinking: 'thinking…', speaking: 'speaking' }[s.srvState] || '';
+    const latencyText = Object.keys(s.lat).map(k => k + ' ' + Math.round(s.lat[k]) + ' ms').join(' · ');
     return {
       thumbRef: this.thumbRef, grainRef: this.grainRef, hostRef: this.hostRef, hereRef: this.hereRef, alsoRef0: this.alsoRef0, alsoRef1: this.alsoRef1,
       isLive: s.status === 'live', isDemo: s.status === 'demo', isConnecting: s.status === 'connecting',
       isPaused: !!s.paused, notPaused: !s.paused,
       reconnect: blur(() => this.connect()),
       tokens, showPrompt: tokens.length === 0 && !s.revealed,
-      lineLeft: L.cx + 'px', lineTop: L.lineY + 'px', lineWidth: narrow ? 'min(86vw,720px)' : Math.max(280, Math.min(720, 2 * (L.cx - 16))) + 'px', lineOpacity: (narrow && s.revealed) ? '0' : '1',
+      lineLeft: L.cx + 'px', lineTop: L.lineY + 'px', lineWidth: narrow ? 'min(86vw,720px)' : Math.max(280, Math.min(720, 2 * (L.cx - 16))) + 'px', lineOpacity: (narrow && (s.revealed || side)) ? '0' : '1',
       art: a, hasThumb: !!a.thumbnail, noThumb: !a.thumbnail, thumbAlt: a.title ? 'Illustration for ' + a.title : '',
       dropCap: ex.slice(0, 1), extractRest: ex.slice(1),
       relS: f(a.parts && a.parts.rel), covS: f(a.parts && a.parts.cov), intS: f(a.parts && a.parts.int),
@@ -788,8 +956,35 @@ class Component extends DCLogic {
       resumeLabel: s.status === 'live' ? 'Always Listen' : 'Resume Listening', pauseLabelBtn: s.status === 'live' ? 'Stop Listening' : 'Pause Listening',
       // as many extract lines as the card can hold: card max height minus the fixed parts (header, title, chips, footnotes)
       clampLines: Math.max(4, Math.min(16, Math.floor(((narrow ? s.vh * 0.58 : s.vh - 130) - (s.vh >= 680 ? 400 : 320)) / 30))), roomy: s.vh >= 680,
-      sessionNo: ['i', 'ii', 'iii'][s.session] + ' of iii'
+      sessionNo: ['i', 'ii', 'iii'][s.session] + ' of iii',
+      // people · person · chat
+      chatRef: this.chatRef,
+      people: (s.people || []).map((p, i) => ({ n: i + 1, title: p.title || '', description: p.description || '', bg: this.portraitBg(p.thumbnail),
+        tip: 'Talk with ' + (p.title || 'this person'), pick: blur(() => this.pick(i)) })),
+      hasPeople: !!(s.people && s.people.length), noPeople: !!(s.people && !s.people.length),
+      peopleTranslate: slide(peopleOn), peopleOpacity: peopleOn ? '1' : '0', peopleEvents: peopleOn ? 'auto' : 'none',
+      personTranslate: slide(personOn), personOpacity: personOn ? '1' : '0', personEvents: personOn ? 'auto' : 'none',
+      who: { title: who.title || '', description: who.description || '', url: who.url || this.wikiUrl(who.title) },
+      personBg: this.portraitBg(who.thumbnail), whoMeta: [this.lifespan(facts), facts.citizenship].filter(Boolean).join(' · '),
+      voiceLabel: s.voice || 'synthetic',
+      chat: s.chat.map(m => ({ text: m.text, isUser: m.role === 'user', isPerson: m.role === 'person', isOp: m.role !== 'user' && m.role !== 'person' })),
+      qPartial: s.qPartial, hasQPartial: !!s.qPartial, noQPartial: !s.qPartial,
+      askHint: s.srvState === 'thinking' ? 'thinking…' : s.srvState === 'speaking' ? 'speaking… (hold space to interrupt)' : 'Hold space and ask a question',
+      goBack: blur(() => this.send({ type: 'back' })), newSearch: blur(() => this.send({ type: 'new_search' })),
+      hint: s.hint, hasHint: !!s.hint && !s.person,
+      hasState: s.status === 'live' && !!stateLabel, stateLabel,
+      hasLatency: !!latencyText, latencyText,
+      errText: s.err, errOpacity: s.err ? '1' : '0'
     };
+  }
+  portraitBg(url) {
+    return url ? 'center / cover no-repeat url("' + String(url).replace(/["\\]/g, '') + '") #f5f1ea'
+      : 'repeating-linear-gradient(135deg,#f5f1ea 0 6px,#ede8de 6px 12px)';
+  }
+  lifespan(f) {  // "1853 – 1890" from Wikidata-style dates ("+1853-03-30T00:00:00Z", "-0356", "1853")
+    const yr = v => { const m = String(v || '').match(/^\s*([+-]?)0*(\d+)/); return m ? m[2] + (m[1] === '-' ? ' BC' : '') : ''; };
+    const b = yr(f.born), d = yr(f.died);
+    return b && d ? b + ' – ' + d : b ? 'born ' + b : d ? 'died ' + d : '';
   }
 }
 </script>

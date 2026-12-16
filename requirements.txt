@@ -10,3 +10,5 @@ numpy==2.3.5
 # web page + WebSocket on one port
 websockets==17.3
 
+# speech synthesis (Piper; voices: python tts.py --download)
+piper-tts==1.9.2

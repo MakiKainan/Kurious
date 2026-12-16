@@ -1,5 +1,6 @@
 """Speech pipeline, one Session per browser connection:
-browser mic PCM (16 kHz int16) -> Vosk -> word finalizer -> query -> Wikipedia -> reranker.
+browser mic PCM (16 kHz int16) -> Vosk -> word finalizer -> query -> Wikipedia people (top 5)
+-> pick -> LLM first-person bio / answers -> Piper TTS -> WAV frames back to the browser.
 """
 import argparse
 import asyncio
@@ -12,15 +13,18 @@ import re
 import sys
 import threading
 import time
-import urllib.parse
 import wave
 import webbrowser
 from array import array
+from collections import deque
 
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
+import llm
+import people
 import rerank
 import server
+import tts
 
 MODEL_PATH = "vosk-model-en-us-0.22-lgraph"
 SAMPLE_RATE = 16000
@@ -32,14 +36,16 @@ STOPWORDS = {
 }
 
 LATENCY_LOG = os.path.join("logs", "latency.csv")
-LATENCY_HEADER = ["timestamp", "backend", "n_words", "query", "wait_ms", "search_ms", "rerank_ms", "total_ms",
-                  "requests", "cached", "n_results", "n_filtered", "top_title", "superseded"]
+LATENCY_HEADER = ["timestamp", "stage", "query", "wait_ms", "ms", "total_ms", "n_results", "top", "superseded"]
 ASR_LOG = os.path.join("logs", "asr.csv")
 ASR_HEADER = ["timestamp", "session", "mode", "trigger", "n_words", "text", "audio_s", "decode_s", "rtf", "peak_dbfs"]
-LAST_WAV = os.path.join("logs", "last_utterance.wav")  # what the server heard, for checking the mic
+LAST_WAV = None  # --save-audio: logs/last_utterance.wav, what the server heard (off by default: NFR-7 privacy)
 
-wiki = None        # set in main(): wiki (full) or wiki_lazy
-BACKEND = "full"
+# A keyword utterance starting with one of these is probably a voice command: don't search it live.
+_COMMAND_START = {"number", "pick", "choose", "back", "go"}
+LLM_PER_MINUTE = 10   # per session (NFR-6)
+
+_NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five"]
 
 _ORDINALS = {"one": 0, "two": 1, "three": 2, "four": 3, "five": 4,
              "first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4}
@@ -72,10 +78,6 @@ def log_csv(path, header, row):
         if new:
             w.writerow(header)
         w.writerow(row)
-
-
-def wiki_url(title):
-    return "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
 
 
 class WordFinalizer:
@@ -166,6 +168,13 @@ class Session:
         self.searching = False
         self.audio_s = self.decode_s = 0.0
         self.pcm, self.peak = bytearray(), 0  # current utterance audio, for the level check
+        self.people = []           # top 5 shown for the current query
+        self.prev_people = []      # list shown before this utterance (restored if it was a command)
+        self.person = None         # picked person: card dict + article text + voice
+        self.history = []          # chat turns with the picked person, for the LLM
+        self.task = None           # running pick/answer (LLM + TTS), cancelled by a newer one
+        self.llm_calls = deque()
+        self.command_like = False  # this utterance starts like a voice command: don't search it live
 
     @property
     def listening(self):
@@ -178,6 +187,8 @@ class Session:
 
     def close(self):
         self.gen += 1
+        if self.task:
+            self.task.cancel()
         give_back(self.rec)
         print(f"[session {self.id}] disconnected")
 
@@ -215,7 +226,10 @@ class Session:
         self.segments = []
         self.last_text = ""
         self.finalizer = WordFinalizer()
+        self.command_like = False
+        await self.send({"type": "state", "value": "listening"})
         if self.mode == "keyword":
+            self.prev_people = self.people
             self.words = []
             self.gen += 1
             await self.send({"type": "listening"})
@@ -240,19 +254,25 @@ class Session:
         rtf = decode_s / audio_s if audio_s else 0.0
         dbfs = 20 * math.log10(peak / 32768) if peak else -99.0
         print(f"[session {self.id}] FINAL ({self.mode}): {text}   (audio {audio_s:.1f}s, RTF {rtf:.2f}, peak {dbfs:.0f} dBFS)")
-        os.makedirs("logs", exist_ok=True)
-        with wave.open(LAST_WAV, "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(SAMPLE_RATE); w.writeframes(pcm)
+        if LAST_WAV:
+            os.makedirs(os.path.dirname(LAST_WAV), exist_ok=True)
+            with wave.open(LAST_WAV, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(SAMPLE_RATE); w.writeframes(pcm)
         log_csv(ASR_LOG, ASR_HEADER, [time.strftime("%Y-%m-%d %H:%M:%S"), self.id, self.mode, trigger,
                                       len(text.split()), text, f"{audio_s:.2f}", f"{decode_s:.3f}", f"{rtf:.3f}", f"{dbfs:.1f}"])
         cmd = parse_command(text)
         if cmd:
-            self.gen += 1  # the command words were searched live; drop those results
+            if self.mode == "keyword":
+                self.gen += 1  # drop any live search of the command words, show the list again
+                self.people = self.prev_people
+                await self.send({"type": "people", "items": self.people})
             await self.run_command(*cmd)
         elif self.mode == "question":
-            await self.send({"type": "question", "text": text})  # answered by the LLM step (P4)
-        else:
-            await self.send({"type": "stopped"})
+            if text:
+                await self.send({"type": "chat", "role": "user", "text": text})
+                self._spawn(self._answer(text))
+        elif not (self.searching or self.pending):  # otherwise _search announces when it finishes
+            await self._results_ready()
 
     async def _flush(self, trigger):
         text = json.loads(await asyncio.to_thread(self.rec.FinalResult)).get("text", "")
@@ -283,26 +303,144 @@ class Session:
                 await self.send({"type": "stopped"})
         elif kind == "playback_done":
             self.speaking = False
+            await self.send({"type": "state", "value": "idle"})
         elif kind == "pick":
             await self.run_command("pick", int(cmd.get("index", 0)))
         elif kind in ("back", "new_search"):
             await self.run_command(kind, None)
 
     async def run_command(self, name, index):
-        """Mode switches only for now; the top-5 list (P3) and person/bio (P4) hook in here."""
         if name == "pick":
+            if not 0 <= index < len(self.people):
+                return self._spawn(self._operator(f"There is no number {_NUMBER_WORDS[index + 1]}. "
+                                                  f"Say a number from one to {_NUMBER_WORDS[len(self.people)]}."
+                                     if self.people else "Search for someone first: say a few keywords or a name."))
             self.mode = "question"
+            self._spawn(self._pick(self.people[index]))
         else:
             self.mode = "keyword"
+            self.person, self.history = None, []
+            if self.task:
+                self.task.cancel()
             if name == "new_search":
-                self.words = []
+                self.words, self.people = [], []
                 self.gen += 1
                 await self.send({"type": "listening"})
+            else:  # back: show the same five again
+                await self.send({"type": "people", "items": self.people})
         print(f"[session {self.id}] command: {name}{'' if index is None else f' {index + 1}'} -> {self.mode} mode")
         await self.send({"type": "mode", "mode": self.mode, "command": name, "index": index})
 
+    # ── person: bio, answers, speech ─────────────────────────
+    def _spawn(self, coro):
+        """LLM + TTS take seconds; run them beside the receive loop so audio and barge-in keep flowing."""
+        if self.task:
+            self.task.cancel()
+        self.task = asyncio.create_task(self._guard(coro))
+
+    async def _guard(self, coro):
+        try:
+            await coro
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"[session {self.id}] error: {e!r}", file=sys.stderr)
+            await self.send({"type": "error", "message": str(e) or type(e).__name__})
+            await self.send({"type": "state", "value": "idle"})
+
+    def _llm_allowed(self):
+        now = time.monotonic()
+        while self.llm_calls and now - self.llm_calls[0] > 60:
+            self.llm_calls.popleft()
+        if len(self.llm_calls) >= LLM_PER_MINUTE:
+            return False
+        self.llm_calls.append(now)
+        return True
+
+    async def _timed(self, stage, fn, *args):
+        t = time.perf_counter()
+        out = await asyncio.to_thread(fn, *args)
+        ms = (time.perf_counter() - t) * 1000
+        await self.send({"type": "latency", "stage": stage, "ms": round(ms)})
+        return out
+
+    async def _pick(self, card):
+        await self.send({"type": "state", "value": "thinking"})
+        text, facts = await asyncio.gather(asyncio.to_thread(people.article_text, card["pageid"]),
+                                           asyncio.to_thread(people.facts, card["pageid"]))
+        voice = tts.voice_for(facts, card["pageid"])
+        person = {**card, "facts": facts}
+        self.person, self.history = {"card": person, "text": text, "voice": voice}, []
+        print(f"[session {self.id}] picked: {card['title']}  voice {voice}")
+        await self.send({"type": "person", "person": person, "voice": tts.voice_label(voice)})
+        # embed the article's passages now (~2 s once per article), not on the first question (NFR-3)
+        asyncio.get_running_loop().run_in_executor(None, people.chunks, "", text)
+        if not self._llm_allowed():
+            return await self._operator("Too many requests; wait a moment and try again.")
+        intro = card.get("extract") or text[:1500]
+        try:
+            bio = await self._timed("llm", llm.bio, person, intro)
+        except Exception as e:  # FR-17 fallback: read the intro instead of failing (e.g. free-tier quota)
+            print(f"[session {self.id}] bio fallback: {e!r}", file=sys.stderr)
+            bio = " ".join(re.split(r"(?<=[.!?])\s+", intro.strip())[:2])
+        self.history = [{"role": "assistant", "content": bio}]
+        await self.send({"type": "chat", "role": "person", "text": bio})
+        await self._say(bio, voice)
+
+    async def _answer(self, question):
+        if not self.person:
+            return
+        if not self._llm_allowed():
+            return await self._operator("Too many questions at once; wait a moment and ask again.")
+        await self.send({"type": "state", "value": "thinking"})
+        p = self.person
+        context = await asyncio.to_thread(people.chunks, question, p["text"])
+        reply = await self._timed("llm", llm.answer, p["card"], context, self.history, question)
+        self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": reply}]
+        await self.send({"type": "chat", "role": "person", "text": reply})
+        await self._say(reply, p["voice"])
+
+    async def _operator(self, text, speak=True):
+        await self.send({"type": "chat", "role": "operator", "text": text})
+        if speak:
+            await self._say(text, tts.OPERATOR_VOICE)
+
+    async def _say(self, text, voice):
+        """Mutes the mic (FR-5) and streams one WAV per sentence; the browser answers playback_done.
+        Pressing push-to-talk clears self.speaking, which stops the stream (barge-in)."""
+        self.speaking = True
+        await self.send({"type": "state", "value": "speaking"})
+        await self.send({"type": "audio_start", "voice": tts.voice_label(voice)})
+        it, t, first = tts.speak(text, voice), time.perf_counter(), True
+        try:
+            while self.speaking:
+                wav = await asyncio.to_thread(next, it, None)
+                if wav is None or not self.speaking:
+                    break
+                if first:
+                    first = False
+                    await self.send({"type": "latency", "stage": "tts", "ms": round((time.perf_counter() - t) * 1000)})
+                await self.send(wav)
+        finally:
+            await self.send({"type": "audio_end"})
+
+    async def _results_ready(self):
+        """Keyword utterance over and its search done: reveal, and the operator says what to do next."""
+        await self.send({"type": "stopped"})
+        await self.send({"type": "state", "value": "idle"})
+        if not self.words:
+            return
+        n = len(self.people)
+        self._spawn(self._operator(
+            f"I found {_NUMBER_WORDS[n]} {'person' if n == 1 else 'people'}. "
+            f"Say a number from one to {_NUMBER_WORDS[n]} to talk with them."
+            if n else "I couldn't find a person for that. Try other words, or say a name."))
+
     # ── search ───────────────────────────────────────────────
     async def _emit(self, words):
+        if self.command_like or (not self.words and words and words[0] in _COMMAND_START):
+            self.command_like = True  # "number two", "go back": wait for the end of the utterance
+            return
         added = [w for w in words if w not in STOPWORDS]
         if not added:
             return
@@ -326,63 +464,54 @@ class Session:
     async def _search(self, gen, words, t0):
         t_start = time.perf_counter()  # t0 = word finalized; the gap is time queued behind older work
         try:
-            results, stats = await asyncio.to_thread(wiki.candidates, words)
-            t1 = time.perf_counter()
-            ranked, dropped = await asyncio.to_thread(rerank.rerank, words, results)
+            cands = await asyncio.to_thread(people.find_people, words)
+            top = await asyncio.to_thread(people.top_people, words, cands, 5)
         except Exception as e:
-            print(f"[session {self.id}] search failed: {e}", file=sys.stderr)
+            print(f"[session {self.id}] search failed: {e!r}", file=sys.stderr)
             return
         t2 = time.perf_counter()
-        wait_ms, search_ms = (t_start - t0) * 1000, (t1 - t_start) * 1000
-        rerank_ms, total_ms = (t2 - t1) * 1000, (t2 - t0) * 1000
         superseded = gen != self.gen
-        top = ranked[0]["title"] if ranked else ""
         log_csv(LATENCY_LOG, LATENCY_HEADER, [
-            time.strftime("%Y-%m-%d %H:%M:%S"), BACKEND, len(words), " ".join(words),
-            f"{wait_ms:.0f}", f"{search_ms:.0f}", f"{rerank_ms:.0f}", f"{total_ms:.0f}", stats["requests"],
-            stats["cached"], len(results), dropped, top, superseded])
-        if superseded:
+            time.strftime("%Y-%m-%d %H:%M:%S"), "search", " ".join(words), f"{(t_start - t0) * 1000:.0f}",
+            f"{(t2 - t_start) * 1000:.0f}", f"{(t2 - t0) * 1000:.0f}", len(top), top[0]["title"] if top else "",
+            superseded])
+        if superseded or self.mode != "keyword":
             return
-        if not ranked:
-            print(f"[session {self.id}] article: (no results)")
-            return
-        c = ranked[0]
-        p = c["parts"]
-        print(f"[session {self.id}] article: {top}  {wiki_url(top)}  ({total_ms:.0f}ms, {dropped} noise dropped)")
-        await self.send({
-            "type": "article",
-            "title": c["title"],
-            "url": wiki_url(c["title"]),
-            "description": c.get("description", ""),
-            "extract": c.get("extract", ""),
-            "thumbnail": c.get("thumbnail") or "",
-            "parts": {k: round(float(p[k]), 2) for k in ("rel", "cov", "int")},
-            "also": [x["title"] for x in ranked[1:3]],
-        })
-        if self.ended and self.mode == "keyword":
-            await self.send({"type": "stopped"})
+        self.people = top
+        print(f"[session {self.id}] people: {[p['title'] for p in top]}  ({(t2 - t0) * 1000:.0f}ms)")
+        await self.send({"type": "latency", "stage": "search", "ms": round((t2 - t_start) * 1000)})
+        await self.send({"type": "people", "items": top})
+        if self.ended:
+            await self._results_ready()
 
 
 def main():
-    global wiki, BACKEND
     ap = argparse.ArgumentParser()
-    ap.add_argument("--backend", choices=["full", "lazy"], default="full")
     ap.add_argument("--host", default="localhost", help="0.0.0.0 to accept other machines (deployment)")
     ap.add_argument("--port", type=int, default=8000, help="one port for the web page and the WebSocket")
     ap.add_argument("--no-browser", action="store_true", help="Do not automatically launch the browser")
+    ap.add_argument("--save-audio", action="store_true", help="keep the last utterance in logs/ to check the mic")
     args = ap.parse_args()
-    BACKEND = args.backend
-    if BACKEND == "lazy":
-        import wiki_lazy as wiki
-    else:
-        import wiki
+    if args.save_audio:
+        global LAST_WAV
+        LAST_WAV = os.path.join("logs", "last_utterance.wav")
     sys.stdout.reconfigure(errors="replace")
 
-    def load_reranker():
+    def warm_up():
+        """Load the reranker, then do one search and load every voice, so the first user doesn't pay
+        for cold HTTP connections and voice loading (first search was 5 s cold, ~1.5 s warm)."""
         rerank.load_model()
         print("[reranker ready]")
+        try:
+            people.top_people(["albert", "einstein"], people.find_people(["albert", "einstein"]))
+            print("[search warm]")
+        except Exception as e:
+            print(f"[search warm-up failed: {e!r}]", file=sys.stderr)
+        for v in tts.VOICES:
+            list(tts.speak("Hello.", v))
+        print(f"[voices ready: {len(tts.VOICES)}]")
 
-    threading.Thread(target=load_reranker, daemon=True).start()  # ~11s, overlaps the Vosk load
+    threading.Thread(target=warm_up, daemon=True).start()  # ~11s, overlaps the Vosk load
 
     SetLogLevel(-1)
     model = Model(MODEL_PATH)

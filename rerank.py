@@ -1,5 +1,6 @@
 """Phase 4 reranker: noise filter, then score = relevance (MiniLM) + coverage + interestingness - obviousness."""
 import math
+import os
 import re
 import threading
 import unicodedata
@@ -11,7 +12,7 @@ FAMOUS_VIEWS = 30_000   # over the ~60-day pageview window, about 500/day
 STUB_BYTES = 2_500
 DEPTH_BYTES = 50_000    # article size that counts as fully "deep"
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-TORCH_THREADS = 4       # leave CPU headroom for Vosk
+TORCH_THREADS = int(os.environ.get("TORCH_THREADS", 4))  # leave CPU headroom for Vosk; 2 on the free Space
 MAX_TOKENS = 128        # intro's opening is enough; 256 was ~2x slower per doc
 
 _LISTY = ("Index of ", "Outline of ", "Glossary of ", "Timeline of ")

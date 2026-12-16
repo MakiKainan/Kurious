@@ -1,0 +1,27 @@
+.env
+.git
+.github
+.vscode
+.idea
+.venv
+venv
+__pycache__
+*.pyc
+
+# models: downloaded during the build
+vosk-model-*
+*.zip
+piper-voices
+
+# runtime data
+cache.db*
+logs
+
+# not needed in the image
+*.docx
+*.pdf
+test_*.py
+run_asr.bat
+docs
+Dockerfile
+.dockerignore

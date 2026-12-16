@@ -63,9 +63,11 @@ OPERATOR_VOICE: str
 |---|---|
 | browser → server | binary frame = int16 16 kHz mono PCM |
 | browser → server | `{"type":"ptt","down":true\|false}`, `{"type":"auto_listen","on":bool}`, `{"type":"stop"}`, `{"type":"pick","index":0-4}`, `{"type":"back"}`, `{"type":"new_search"}`, `{"type":"playback_done"}` |
-| server → browser (ASR, implemented) | `{"type":"listening"}` (new query), `{"type":"paused","paused"}` (always-listening off), `{"type":"stopped"}` (utterance ended, reveal), `{"type":"question","text"}` (question mode), `{"type":"mode","mode","command","index"}` |
-| server → browser | `{"type":"partial","text"}`, `{"type":"query","words"}`, `{"type":"people","items":[…5]}`, `{"type":"person","person","bio"}`, `{"type":"answer","text"}`, `{"type":"state","value":"listening\|thinking\|speaking"}`, `{"type":"latency","stage","ms"}`, `{"type":"error","message"}` |
-| server → browser | `{"type":"audio_start","voice"}`, then binary audio frames, then `{"type":"audio_end"}` |
+| server → browser (ASR) | `{"type":"listening"}` (new query), `{"type":"paused","paused"}` (always-listening off), `{"type":"stopped"}` (utterance ended, reveal), `{"type":"partial","text"}`, `{"type":"query","words"}`, `{"type":"mode","mode","command","index"}` |
+| server → browser (people) | `{"type":"people","items":[{pageid,title,description,thumbnail,url,extract}, …≤5]}` (empty = nobody found) |
+| server → browser (person) | `{"type":"person","person":{…card, facts:{gender,citizenship,born,died}},"voice":"label"}`, then `{"type":"chat","role":"user\|person\|operator","text"}` for the bio, questions, answers and operator hints |
+| server → browser (status) | `{"type":"state","value":"idle\|listening\|thinking\|speaking"}`, `{"type":"latency","stage":"search\|llm\|tts","ms"}`, `{"type":"error","message"}` |
+| server → browser (speech) | `{"type":"audio_start","voice"}`, then binary frames (each one complete WAV = one sentence), then `{"type":"audio_end"}`. The browser sends `playback_done` when playback ends or is cut by push-to-talk |
 
 Any change to a contract goes through P1 and gets announced to the whole team.
 

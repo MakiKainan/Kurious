@@ -1,8 +1,27 @@
-"""Session logic (push-to-talk, always-listening, modes, voice commands) with a scripted fake recognizer."""
+"""Session logic (push-to-talk, always-listening, modes, voice commands, pick -> bio -> Q&A -> speech)
+with a scripted fake recognizer and fake people/llm/tts modules."""
 import asyncio
 import json
+import sys
+import time
+import types as _types
 
-import asr
+CARDS = [{"pageid": i, "title": t, "description": "", "thumbnail": None, "url": "", "extract": t + " intro"}
+         for i, t in enumerate(["Napoleon", "Josephine", "Wellington"], 1)]
+calls = []
+people = _types.SimpleNamespace(
+    find_people=lambda words: CARDS, top_people=lambda words, cands, k=5: cands[:k],
+    article_text=lambda pageid: "full article", facts=lambda pageid: {"gender": "male"},
+    chunks=lambda q, text, k=4: ["passage about " + q])
+llm = _types.SimpleNamespace(
+    bio=lambda person, intro: calls.append(("bio", person["title"], intro)) or "I am " + person["title"] + ".",
+    answer=lambda person, ctx, hist, q: calls.append(("answer", ctx, list(hist), q)) or "In Corsica.")
+tts = _types.SimpleNamespace(OPERATOR_VOICE="op", voice_for=lambda facts, pageid: "v%d" % pageid,
+                             voice_label=lambda v: "label " + v,
+                             speak=lambda text, voice: iter([b"WAV1", b"WAV2"]))
+sys.modules.update(people=people, llm=llm, tts=tts)
+
+import asr  # noqa: E402
 
 
 class FakeRec:
@@ -31,20 +50,9 @@ class FakeRec:
         return json.dumps({"text": text})
 
 
-class FakeWiki:
-    @staticmethod
-    def candidates(words):
-        return [{"title": "Napoleon", "pageid": 1}], {"requests": 0, "cached": 1}
-
-
-def fake_rerank(words, results):
-    return [dict(results[0], parts={"rel": 0.5, "cov": 1.0, "int": 0.8})], 0
-
-
 asr.KaldiRecognizer = FakeRec
-asr.wiki = FakeWiki
-asr.rerank.rerank = fake_rerank
 asr.log_csv = lambda *a: None
+asr.LAST_WAV = "logs/test_last_utterance.wav"
 
 
 def make():
@@ -57,7 +65,7 @@ def make():
 
 
 def types(out):
-    return [m["type"] for m in out]
+    return ["bytes" if isinstance(m, bytes) else m["type"] for m in out]
 
 
 async def settle():
@@ -76,12 +84,16 @@ async def test_push_to_talk_keywords():
     s.rec.leftover = "napoleon war russia"
     await s.command({"type": "ptt", "down": False})
     await settle()
-    queries = [m["words"] for m in out if m["type"] == "query"]
+    queries = [m["words"] for m in out if isinstance(m, dict) and m["type"] == "query"]
     assert queries == [["napoleon"], ["napoleon", "war"], ["napoleon", "war", "russia"]], queries
-    assert out[0]["type"] == "listening"  # new utterance = new query
-    assert [m["text"] for m in out if m["type"] == "partial"] == ["napoleon", "napoleon war", "napoleon war rus"]
-    assert "stopped" in types(out) and "article" in types(out)
-    assert out[-1]["type"] == "stopped"  # article for the final query, then reveal
+    assert types(out)[:2] == ["state", "listening"]  # new utterance = new query
+    assert [m["text"] for m in out if isinstance(m, dict) and m["type"] == "partial"] == ["napoleon", "napoleon war", "napoleon war rus"]
+    t = types(out)
+    assert {"type": "people", "items": CARDS} in out and s.people == CARDS
+    assert t.index("stopped") > t.index("people")  # people for the final query, then reveal
+    hint = [m for m in out if isinstance(m, dict) and m["type"] == "chat"][-1]
+    assert hint["role"] == "operator" and "one to three" in hint["text"]  # operator says what to do next
+    assert [x for x in t if x != "latency"][-4:] == ["audio_start", "bytes", "bytes", "audio_end"] and s.speaking, t
     assert s.audio_s == 0 and s.ended
 
 
@@ -115,32 +127,90 @@ async def test_always_listening_silence_ends_utterance():
     await s.command({"type": "auto_listen", "on": True})
     assert out[-1] == {"type": "paused", "paused": False}
     FakeRec.script = [("p", "shark"), ("f", "shark ocean"), ("p", "film")]
-    for _ in range(3):
+    for _ in range(2):
         await s.audio(b"\0\0")
     await settle()
+    assert "stopped" in types(out) and s.ended  # silence ended it; revealed once the search finished
+    await s.command({"type": "playback_done"})  # operator hint played
+    await s.audio(b"\0\0")
     assert s.words == [] and out[-1] == {"type": "partial", "text": "film"}  # next utterance = fresh query
     assert types(out).count("listening") == 2
-    assert "stopped" in types(out)
 
 
-async def test_voice_command_and_question_mode():
+async def test_voice_command_pick_bio_and_question():
     s, out = make()
-    FakeRec.script = [("p", "number"), ("f", "number two")]
+    s.people = CARDS  # shown by an earlier search
+    calls.clear()
+    FakeRec.script = [("p", "number two"), ("f", "number two")]
     await s.command({"type": "auto_listen", "on": True})
     for _ in range(2):
         await s.audio(b"\0\0")
     await settle()
     assert s.mode == "question"
     assert {"type": "mode", "mode": "question", "command": "pick", "index": 1} in out
-    assert "article" not in types(out)  # search for the word "number" was dropped
+    assert "query" not in types(out)  # "number ..." is not searched live
+    assert {"type": "people", "items": CARDS} in out  # the list stays
+    person = next(m for m in out if isinstance(m, dict) and m["type"] == "person")
+    assert person["person"]["title"] == "Josephine" and person["voice"] == "label v2"
+    assert calls[0] == ("bio", "Josephine", "Josephine intro")
+    assert {"type": "chat", "role": "person", "text": "I am Josephine."} in out
+    assert types(out)[-3:] == ["bytes", "bytes", "audio_end"] and s.speaking  # mic muted until played
+    await s.command({"type": "playback_done"})
     out.clear()
-    FakeRec.script = [("p", "where was he"), ("f", "where was he born")]
+    FakeRec.script = [("p", "where was she"), ("f", "where was she born")]
     for _ in range(2):
         await s.audio(b"\0\0")
-    assert out[-1] == {"type": "question", "text": "where was he born"}
+    await settle()
+    assert out[0]["type"] == "state" and {"type": "chat", "role": "user", "text": "where was she born"} in out
     assert "query" not in types(out)  # questions are not searched word by word
+    _, ctx, hist, q = calls[-1]
+    assert ctx == ["passage about where was she born"] and hist == [{"role": "assistant", "content": "I am Josephine."}]
+    assert {"type": "chat", "role": "person", "text": "In Corsica."} in out and len(s.history) == 3
     await s.command({"type": "back"})
-    assert s.mode == "keyword"
+    assert s.mode == "keyword" and s.person is None and out[-2] == {"type": "people", "items": CARDS}
+
+
+async def test_pick_out_of_range_and_rate_limit():
+    s, out = make()
+    s.people = CARDS[:1]
+    await s.command({"type": "pick", "index": 3})
+    await settle()
+    assert s.mode == "keyword" and "no number four" in next(m["text"] for m in out if m["type"] == "chat")
+    s.llm_calls.extend([time.monotonic()] * asr.LLM_PER_MINUTE)
+    assert not s._llm_allowed()
+
+
+async def test_bio_falls_back_to_intro():
+    s, out = make()
+    s.people = [dict(CARDS[0], extract="Napoleon was an emperor. He was born in Corsica. He died in 1821.")]
+
+    def boom(person, intro):
+        raise RuntimeError("quota")
+    asr.llm.bio = boom
+    try:
+        await s.command({"type": "pick", "index": 0})
+        await settle()
+    finally:
+        asr.llm.bio = llm.bio
+    assert {"type": "chat", "role": "person", "text": "Napoleon was an emperor. He was born in Corsica."} in out
+
+
+async def test_barge_in_stops_speech():
+    s, out = make()
+
+    def slow(text, voice):
+        for i in range(50):
+            time.sleep(0.01)
+            yield b"WAV"
+    asr.tts.speak = slow
+    try:
+        s._spawn(s._say("long answer", "v1"))
+        await asyncio.sleep(0.05)
+        await s.command({"type": "ptt", "down": True})
+        await settle()
+    finally:
+        asr.tts.speak = tts.speak
+    assert 0 < types(out).count("bytes") < 50 and out[-1] == {"type": "audio_end"} and not s.speaking
 
 
 async def test_stop_reveals_even_when_idle():
@@ -166,7 +236,8 @@ if __name__ == "__main__":
     test_parse_command()
     for t in (test_push_to_talk_keywords, test_pause_inside_hold_keeps_one_query,
               test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance,
-              test_voice_command_and_question_mode, test_stop_reveals_even_when_idle):
+              test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
+              test_bio_falls_back_to_intro, test_barge_in_stops_speech, test_stop_reveals_even_when_idle):
         asyncio.run(t())
         print("ok", t.__name__)
     print("All session tests passed.")

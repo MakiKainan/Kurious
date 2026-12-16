@@ -1012,7 +1012,7 @@ class Component extends DCLogic {
       stopLabel: s.person ? 'Stop' : 'Stop & Search', stopTitle: s.person ? 'Stop listening; what you said is asked' : 'Stop listening and search the words heard so far',
       guideOn: s.status === 'live', guideTop: narrow ? '92px' : '26px', guideMaxW: narrow ? '94vw' : 'max(360px, calc(100vw - 640px))',
       guideStep: personOn ? '3 · talk' : peopleOn && s.people.length ? '2 · choose' : '1 · find',
-      guideItems: personOn ? [{ say: 'where were you born?', does: 'ask anything' }, { say: 'goodbye', does: 'back to the five' }, { say: 'new search', does: 'start over' }]
+      guideItems: personOn ? [{ say: 'where were you born?', does: 'ask anything' }, { say: 'clear', does: 'redo' }, { say: 'goodbye', does: 'back to the five' }, { say: 'new search', does: 'start over' }]
         : peopleOn && s.people.length ? [{ say: s.people.length > 1 ? 'number one … ' + ['', 'one', 'two', 'three', 'four', 'five'][s.people.length] : 'number one', does: 'talk with them' }, { say: 'new search', does: 'someone else' }]
         : [{ say: 'a name or keywords … search', does: 'find people' }, { say: 'clear', does: 'redo' }, { say: 'stop', does: 'stop listening' }]
     };

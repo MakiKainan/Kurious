@@ -255,6 +255,31 @@ async def test_clear_and_forgotten_trigger():
     assert s.query == ["einstein"] and "people" in types(out) and "listening" not in types(out)
 
 
+async def test_clear_in_dialogue():
+    """Talk step: words before "clear" are dropped; "clear" as the last word wipes the screen and asks nothing."""
+    s, out = make()
+    s.mode, s.choosing, s.person = "question", False, {"card": CARDS[0], "text": "", "voice": "v1"}
+    calls.clear()
+    FakeRec.script = [("p", "where were you"), ("p", "where were you clear")]
+    await s.command({"type": "ptt", "down": True})
+    await s.audio(b"\0\0")
+    await s.audio(b"\0\0")
+    s.rec.leftover = "where were you clear"
+    await s.command({"type": "ptt", "down": False})
+    await settle()
+    parts = [m["text"] for m in out if isinstance(m, dict) and m["type"] == "partial"]
+    assert parts == ["where were you", ""], parts
+    assert "chat" not in types(out) and not calls and out[-1] == {"type": "state", "value": "idle"}, out
+    out.clear()
+    FakeRec.script = [("p", "where were you clear when did you die")]
+    await s.command({"type": "ptt", "down": True})
+    await s.audio(b"\0\0")
+    s.rec.leftover = "where were you clear when did you die"
+    await s.command({"type": "ptt", "down": False})
+    await settle()
+    assert {"type": "chat", "role": "user", "text": "when did you die"} in out, out
+
+
 async def test_voice_command_pick_bio_and_question():
     s, out = make()
     s.people, s.choosing = CARDS, True  # shown by an earlier search
@@ -412,7 +437,7 @@ if __name__ == "__main__":
               test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance, test_always_listening_ends_4s_after_last_word,
               test_noise_during_search_keeps_it,
               test_guardrail_while_choosing, test_stop_and_goodbye_commands,
-              test_clear_and_forgotten_trigger, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
+              test_clear_and_forgotten_trigger, test_clear_in_dialogue, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
               test_bio_falls_back_to_intro, test_noise_the_is_ignored, test_barge_in_stops_speech, test_stop_reveals_even_when_idle,
               test_search_button_and_search_error):
         asyncio.run(t())

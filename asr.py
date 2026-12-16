@@ -197,7 +197,7 @@ class Session:
         self.speaking = False      # TTS playing; set by the TTS step, cleared by playback_done/barge-in
         self.ended = True          # no utterance in progress
         self.segments = []         # final Vosk segments of the current utterance
-        self.last_text = ""        # last partial sent
+        self.last_text = self.shown = ""  # last partial text, and what the page shows
         self.finalizer = WordFinalizer()
         self.words = []            # keywords heard so far, waiting for TRIGGER
         self.query = None          # keywords of the last search run
@@ -267,7 +267,8 @@ class Session:
             return
         self.last_text = text
         shown = " ".join(after_reset([w for w in text.split() if w != "[unk]"]))
-        if shown:
+        if shown != self.shown:  # also "" once RESET wipes what was on screen
+            self.shown = shown
             await self.send({"type": "partial", "text": shown})
         if self.mode == "keyword" and not self.choosing:
             await self._emit(self.finalizer.partial(partial))
@@ -275,7 +276,7 @@ class Session:
     async def _begin(self):
         self.ended = False
         self.segments = []
-        self.last_text = ""
+        self.last_text = self.shown = ""
         self.since_new, self.heard = 0.0, ()
         self.finalizer = WordFinalizer()
         await self.send({"type": "state", "value": "listening"})
@@ -329,6 +330,8 @@ class Session:
             if text:
                 await self.send({"type": "chat", "role": "user", "text": text})
                 self._spawn(self._answer(text))
+            else:  # nothing left to ask (e.g. ended on RESET): stop showing "listening"
+                await self.send({"type": "state", "value": "idle"})
         elif self.query is None and trigger == "stop" and self.words:  # the Search button = saying TRIGGER
             await self._launch()
         elif self.query is None:  # no TRIGGER yet: keep the words, remind how to run the search

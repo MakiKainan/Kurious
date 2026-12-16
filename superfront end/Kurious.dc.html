@@ -47,6 +47,14 @@ a:hover{color:#1b1f2a}
       </sc-if>
     </div>
   </header>
+  <sc-if value="{{ guideOn }}" hint-placeholder-val="{{ true }}">
+    <nav aria-label="Voice commands" style="position:absolute;left:50%;top:{{ guideTop }};translate:-50% 0;max-width:{{ guideMaxW }};z-index:15;pointer-events:none;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:4px 16px;padding:7px 16px;background:rgba(255,253,249,.82);border:1px solid #e3ddd1;border-radius:999px;box-shadow:0 6px 18px -14px rgba(60,48,30,.35);white-space:nowrap">
+      <span style="font-variant-caps:all-small-caps;letter-spacing:.12em;font-size:14px;color:#7a1f2b">{{ guideStep }}</span>
+      <sc-for list="{{ guideItems }}" as="g" hint-placeholder-count="3">
+        <span style="display:inline-flex;align-items:baseline;gap:6px"><em style="font-size:16.5px;color:#1b1f2a">“{{ g.say }}”</em><span style="font-variant-caps:all-small-caps;letter-spacing:.06em;font-size:14px;color:#6b6f78">{{ g.does }}</span></span>
+      </sc-for>
+    </nav>
+  </sc-if>
   <sc-if value="{{ hasLatency }}" hint-placeholder-val="{{ false }}">
     <div style="position:absolute;top:64px;right:32px;font-size:13.5px;letter-spacing:.04em;color:#6b6f78;font-variant-numeric:oldstyle-nums;pointer-events:none;white-space:nowrap">{{ latencyText }}</div>
   </sc-if>
@@ -167,7 +175,7 @@ a:hover{color:#1b1f2a}
     </div>
   </aside>
 
-  <div role="alert" style="position:absolute;left:50%;top:20px;translate:-50% 0;opacity:{{ errOpacity }};transition:opacity .4s ease-in-out;pointer-events:none;z-index:30;background:#7a1f2b;color:#fffdf9;border-radius:6px;padding:7px 16px;font-size:16px;box-shadow:0 4px 14px rgba(122,31,43,.32);max-width:60vw">{{ errText }}</div>
+  <div role="alert" style="position:absolute;left:50%;top:{{ errTop }};translate:-50% 0;opacity:{{ errOpacity }};transition:opacity .4s ease-in-out;pointer-events:none;z-index:30;background:#7a1f2b;color:#fffdf9;border-radius:6px;padding:7px 16px;font-size:16px;box-shadow:0 4px 14px rgba(122,31,43,.32);max-width:60vw">{{ errText }}</div>
 
   <div style="position:absolute;left:32px;bottom:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;font-variant-caps:all-small-caps;letter-spacing:.1em;font-size:15px;color:#6b6f78;z-index:20;pointer-events:auto">
     <sc-if value="{{ isPaused }}" hint-placeholder-val="{{ false }}">
@@ -278,7 +286,12 @@ class Component extends DCLogic {
     const S = this.sceneApi;
     switch (msg.type) {
       case 'partial': {
-        if (this.state.mode === 'question') { this.setState({ qPartial: String(msg.text || '') }); break; }
+        if (this.state.mode === 'question') {  // the question shows live under the globe too, like keywords at home
+          const q = String(msg.text || ''), prevQ = this.state.qPartial || '';
+          if (S && q !== prevQ) S.impulse(Math.min(1, Math.abs(q.length - prevQ.length) / 10 + 0.1));
+          this.setState({ qPartial: q, partial: q, finals: [] });
+          break;
+        }
         this.ended = false;
         if (this.state.revealed || this.state.article) this.release();
         const prev = this.state.partial || '', next = String(msg.text || '');
@@ -313,16 +326,18 @@ class Component extends DCLogic {
         if (this.ended) this.setState({ people: this.pendingPeople });
         break;
       case 'person':
-        this.setState({ person: msg.person || {}, voice: String(msg.voice || ''), chat: [], qPartial: '', mode: 'question', hint: '' });
+        this.setState({ person: msg.person || {}, voice: String(msg.voice || ''), chat: [], qPartial: '', mode: 'question', hint: '', finals: [], partial: '' });
         break;
       case 'chat': {
         const m = { role: msg.role, text: String(msg.text || '') };
         if (m.role === 'operator' && !this.state.person) { this.setState({ hint: m.text }); break; }
-        this.setState(s => ({ chat: s.chat.concat(m), qPartial: m.role === 'user' ? '' : s.qPartial, lat: m.role === 'user' ? {} : s.lat }));
+        this.setState(s => m.role === 'user'  // the asked question stays under the globe until the next one
+          ? { chat: s.chat.concat(m), qPartial: '', lat: {}, finals: m.text.split(/\s+/).filter(Boolean), partial: '' }
+          : { chat: s.chat.concat(m) });
         break;
       }
       case 'mode':
-        if (msg.mode === 'keyword') { this.stopAudio(); this.setState({ mode: 'keyword', person: null, chat: [], qPartial: '' }); }
+        if (msg.mode === 'keyword') { this.stopAudio(); this.setState({ mode: 'keyword', person: null, chat: [], qPartial: '', finals: [], partial: '' }); }
         else this.setState({ mode: msg.mode, hint: '' });
         break;
       case 'state':
@@ -935,7 +950,7 @@ class Component extends DCLogic {
       isLive: s.status === 'live', isDemo: s.status === 'demo', isConnecting: s.status === 'connecting',
       isPaused: !!s.paused, notPaused: !s.paused,
       reconnect: blur(() => this.connect()),
-      tokens, showPrompt: tokens.length === 0 && !s.revealed,
+      tokens, showPrompt: tokens.length === 0 && !s.revealed && !s.person,
       lineLeft: L.cx + 'px', lineTop: L.lineY + 'px', lineWidth: narrow ? 'min(86vw,720px)' : Math.max(280, Math.min(720, 2 * (L.cx - 16))) + 'px', lineOpacity: (narrow && (s.revealed || side)) ? '0' : '1',
       art: a, hasThumb: !!a.thumbnail, noThumb: !a.thumbnail, thumbAlt: a.title ? 'Illustration for ' + a.title : '',
       dropCap: ex.slice(0, 1), extractRest: ex.slice(1),
@@ -952,7 +967,7 @@ class Component extends DCLogic {
       togglePause: blur(() => this.togglePause()),
       handleStop: blur(() => this.handleStop()),
       pauseLabel: s.paused ? 'resume' : 'pause',
-      pauseVerb: s.status !== 'live' ? (s.paused ? 'to resume' : 'to pause') : (s.ptt ? 'listening…' : (s.paused ? 'hold to talk' : 'hold to talk · always listening')) + (s.status === 'live' && s.mode !== 'question' && !(s.people && s.people.length) ? ' · end with “search” · “clear” to redo' : ''),
+      pauseVerb: s.status !== 'live' ? (s.paused ? 'to resume' : 'to pause') : (s.ptt ? 'listening…' : (s.paused ? 'hold to talk' : 'hold to talk · always listening')),
       resumeLabel: s.status === 'live' ? 'Always Listen' : 'Resume Listening', pauseLabelBtn: s.status === 'live' ? 'Stop Listening' : 'Pause Listening',
       // as many extract lines as the card can hold: card max height minus the fixed parts (header, title, chips, footnotes)
       clampLines: Math.max(4, Math.min(16, Math.floor(((narrow ? s.vh * 0.58 : s.vh - 130) - (s.vh >= 680 ? 400 : 320)) / 30))), roomy: s.vh >= 680,
@@ -974,7 +989,13 @@ class Component extends DCLogic {
       hint: s.hint, hasHint: !!s.hint && !s.person,
       hasState: s.status === 'live' && !!stateLabel, stateLabel,
       hasLatency: !!latencyText, latencyText,
-      errText: s.err, errOpacity: s.err ? '1' : '0'
+      errText: s.err, errOpacity: s.err ? '1' : '0', errTop: narrow ? '150px' : '72px',
+      // voice guide: only the commands that work at the current step (find -> choose -> talk)
+      guideOn: s.status === 'live', guideTop: narrow ? '92px' : '26px', guideMaxW: narrow ? '94vw' : 'max(360px, calc(100vw - 640px))',
+      guideStep: personOn ? '3 · talk' : peopleOn && s.people.length ? '2 · choose' : '1 · find',
+      guideItems: personOn ? [{ say: 'where were you born?', does: 'ask anything' }, { say: 'goodbye', does: 'back to the five' }, { say: 'new search', does: 'start over' }]
+        : peopleOn && s.people.length ? [{ say: s.people.length > 1 ? 'number one … ' + ['', 'one', 'two', 'three', 'four', 'five'][s.people.length] : 'number one', does: 'talk with them' }, { say: 'new search', does: 'someone else' }]
+        : [{ say: 'a name or keywords … search', does: 'find people' }, { say: 'clear', does: 'redo' }, { say: 'stop', does: 'stop listening' }]
     };
   }
   portraitBg(url) {

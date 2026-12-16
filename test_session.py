@@ -272,6 +272,24 @@ async def test_bio_falls_back_to_intro():
     assert {"type": "chat", "role": "person", "text": "Napoleon was an emperor. He was born in Corsica."} in out
 
 
+async def test_noise_the_is_ignored():
+    s, out = make()
+    s.mode, s.person = "question", {"card": CARDS[0], "text": "", "voice": "v1"}
+    calls.clear()
+    FakeRec.script = [("p", "the"), ("f", "the")]  # noise: nothing starts, nothing is asked
+    await s.command({"type": "auto_listen", "on": True})
+    for _ in range(2):
+        await s.audio(b"\0\0")
+    await settle()
+    assert s.ended and calls == [] and "partial" not in types(out) and "chat" not in types(out)
+    FakeRec.script = [("p", "the where"), ("f", "the where were you born")]
+    for _ in range(2):
+        await s.audio(b"\0\0")
+    await settle()
+    assert {"type": "partial", "text": "where"} in out
+    assert {"type": "chat", "role": "user", "text": "where were you born"} in out and calls[-1][-1] == "where were you born"
+
+
 async def test_barge_in_stops_speech():
     s, out = make()
 
@@ -300,6 +318,7 @@ async def test_stop_reveals_even_when_idle():
 
 def test_after_reset():
     assert asr.after_reset("napoleon war clear einstein".split()) == ["einstein"]
+    assert asr.drop_noise("the the einstein the".split()) == ["einstein", "the"] and asr.drop_noise(["the"]) == []
     assert asr.after_reset("a clear b clear".split()) == [] and asr.after_reset(["x"]) == ["x"]
 
 
@@ -328,7 +347,7 @@ if __name__ == "__main__":
               test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance,
               test_guardrail_while_choosing, test_stop_and_goodbye_commands,
               test_clear_and_forgotten_trigger, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
-              test_bio_falls_back_to_intro, test_barge_in_stops_speech, test_stop_reveals_even_when_idle):
+              test_bio_falls_back_to_intro, test_noise_the_is_ignored, test_barge_in_stops_speech, test_stop_reveals_even_when_idle):
         asyncio.run(t())
         print("ok", t.__name__)
     print("All session tests passed.")

@@ -83,6 +83,14 @@ def parse_command(text):
     return None
 
 
+def drop_noise(words):
+    """Vosk turns background noise into "the"; drop it at the start of an utterance ("the the einstein" -> ["einstein"])."""
+    i = 0
+    while i < len(words) and words[i] == "the":
+        i += 1
+    return words[i:]
+
+
 def after_reset(words):
     """The words after the last RESET ("napoleon war clear einstein" -> ["einstein"])."""
     return words[len(words) - words[::-1].index(RESET):] if RESET in words else words
@@ -239,11 +247,11 @@ class Session:
                 await self._end("silence")
             return
         partial = json.loads(rec.PartialResult()).get("partial", "")
-        if not partial:
-            return
+        if not drop_noise(" ".join(self.segments + [partial]).split()):
+            return  # nothing, or only noise "the"
         if self.ended:
             await self._begin()
-        text = " ".join(self.segments + [partial])
+        text = " ".join(drop_noise(" ".join(self.segments + [partial]).split()))
         if text == self.last_text:  # Vosk repeats the same partial every chunk while the speaker pauses
             return
         self.last_text = text
@@ -266,8 +274,8 @@ class Session:
             await self.send({"type": "listening"})
 
     async def _segment(self, text):
-        if not text:
-            return
+        if not text or self.ended and not drop_noise(text.split()):
+            return  # a segment of only noise "the" doesn't start an utterance
         if self.ended:
             await self._begin()
         self.segments.append(text)
@@ -275,7 +283,7 @@ class Session:
             await self._emit(self.finalizer.final(text))
 
     async def _end(self, trigger):
-        text = " ".join(after_reset(" ".join(self.segments).split()))
+        text = " ".join(after_reset(drop_noise(" ".join(self.segments).split())))
         audio_s, decode_s, pcm, peak = self.audio_s, self.decode_s, self.pcm, self.peak
         self.audio_s = self.decode_s = 0.0
         self.pcm, self.peak = bytearray(), 0

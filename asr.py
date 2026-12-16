@@ -42,7 +42,10 @@ ASR_HEADER = ["timestamp", "session", "mode", "trigger", "n_words", "text", "aud
 LAST_WAV = None  # --save-audio: logs/last_utterance.wav, what the server heard (off by default: NFR-7 privacy)
 
 # A keyword utterance starting with one of these is probably a voice command: don't search it live.
-_COMMAND_START = {"number", "pick", "choose", "back", "go"}
+_COMMAND_START = {"number", "pick", "choose", "back", "go", "stop", "restart", "goodbye"}
+_END = ("goodbye", "end conversation")                  # leave the person, back to the five
+_RESTART = ("new search", "start over", "restart")      # clear everything, back to the globe
+_STOP = ("stop", "stop listening")                      # turn always-listening off
 LLM_PER_MINUTE = 10   # per session (NFR-6)
 
 _NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five"]
@@ -51,16 +54,31 @@ _ORDINALS = {"one": 0, "two": 1, "three": 2, "four": 3, "five": 4,
              "first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4}
 
 
+_NUMBERS, _ORDS = _NUMBER_WORDS[1:], ["first", "second", "third", "fourth", "fifth"]
+# While the five people are shown, Vosk decodes with only these phrases (a grammar); anything
+# else comes out as [unk], so a misheard "number two" can't turn into a search for someone new.
+COMMAND_GRAMMAR = json.dumps(
+    [f"{w} {n}" for w in ("number", "pick", "choose") for n in _NUMBERS] + _NUMBERS + _ORDS
+    + [f"the {o}" for o in _ORDS] + [f"the {o} one" for o in _ORDS]
+    + ["back", "go back", *_END, *_RESTART, *_STOP, "[unk]"])
+
+
+def command_recognizer(model):
+    return KaldiRecognizer(model, SAMPLE_RATE, COMMAND_GRAMMAR)
+
+
 def parse_command(text):
     """Whole-utterance voice commands (FR-6). Returns (name, index) or None."""
     t = " ".join(text.lower().split())
-    m = re.fullmatch(r"(?:number|pick|choose) (\w+)|(?:the )?(first|second|third|fourth|fifth)(?: one)?", t)
+    m = re.fullmatch(r"(?:(?:number|pick|choose) )?(\w+)|(?:the )?(first|second|third|fourth|fifth)(?: one)?", t)
     if m and (m.group(1) or m.group(2)) in _ORDINALS:
         return "pick", _ORDINALS[m.group(1) or m.group(2)]
-    if t in ("back", "go back"):
+    if t in ("back", "go back") or t in _END:
         return "back", None
-    if t in ("new search", "start over"):
+    if t in _RESTART:
         return "new_search", None
+    if t in _STOP:
+        return "stop", None
     return None
 
 
@@ -154,6 +172,8 @@ class Session:
         self.id = next(_ids)
         self.send = send
         self.rec = take_recognizer(model)
+        self.cmd_rec = command_recognizer(model)  # commands only, used while choosing
+        self.choosing = False      # five people shown: only commands are accepted, nothing is searched
         self.mode = "keyword"      # keyword | question
         self.ptt = False
         self.auto = False          # push-to-talk is the default (FR-4)
@@ -192,23 +212,28 @@ class Session:
         give_back(self.rec)
         print(f"[session {self.id}] disconnected")
 
+    @property
+    def active_rec(self):
+        return self.cmd_rec if self.choosing else self.rec
+
     # ── audio ────────────────────────────────────────────────
     async def audio(self, pcm):
         if not self.listening:
             return
+        rec = self.active_rec
         t = time.perf_counter()
-        done = await asyncio.to_thread(self.rec.AcceptWaveform, pcm)
+        done = await asyncio.to_thread(rec.AcceptWaveform, pcm)
         self.decode_s += time.perf_counter() - t
         self.audio_s += len(pcm) / 2 / SAMPLE_RATE
         self.peak = max(self.peak, max(map(abs, array("h", pcm)), default=0))
         if len(self.pcm) < SAMPLE_RATE * 2 * 30:  # keep up to 30 s
             self.pcm += pcm
         if done:
-            await self._segment(json.loads(self.rec.Result()).get("text", ""))
+            await self._segment(json.loads(rec.Result()).get("text", ""))
             if not self.ptt:  # always-listening: silence ends the utterance
                 await self._end("silence")
             return
-        partial = json.loads(self.rec.PartialResult()).get("partial", "")
+        partial = json.loads(rec.PartialResult()).get("partial", "")
         if not partial:
             return
         if self.ended:
@@ -217,8 +242,10 @@ class Session:
         if text == self.last_text:  # Vosk repeats the same partial every chunk while the speaker pauses
             return
         self.last_text = text
-        await self.send({"type": "partial", "text": text})
-        if self.mode == "keyword":
+        shown = " ".join(w for w in text.split() if w != "[unk]")
+        if shown:
+            await self.send({"type": "partial", "text": shown})
+        if self.mode == "keyword" and not self.choosing:
             await self._emit(self.finalizer.partial(partial))
 
     async def _begin(self):
@@ -228,7 +255,7 @@ class Session:
         self.finalizer = WordFinalizer()
         self.command_like = False
         await self.send({"type": "state", "value": "listening"})
-        if self.mode == "keyword":
+        if self.mode == "keyword" and not self.choosing:
             self.prev_people = self.people
             self.words = []
             self.gen += 1
@@ -240,7 +267,7 @@ class Session:
         if self.ended:
             await self._begin()
         self.segments.append(text)
-        if self.mode == "keyword":
+        if self.mode == "keyword" and not self.choosing:
             await self._emit(self.finalizer.final(text))
 
     async def _end(self, trigger):
@@ -261,7 +288,15 @@ class Session:
         log_csv(ASR_LOG, ASR_HEADER, [time.strftime("%Y-%m-%d %H:%M:%S"), self.id, self.mode, trigger,
                                       len(text.split()), text, f"{audio_s:.2f}", f"{decode_s:.3f}", f"{rtf:.3f}", f"{dbfs:.1f}"])
         cmd = parse_command(text)
-        if cmd:
+        if self.choosing:  # guardrail: only a command can act on the five; nothing is searched
+            if cmd:
+                await self.run_command(*cmd)
+            else:
+                await self.send({"type": "stopped"})
+                await self.send({"type": "state", "value": "idle"})
+                n = _NUMBER_WORDS[len(self.people)]
+                self._spawn(self._operator(f"Say a number from one to {n}, or say new search."))
+        elif cmd:
             if self.mode == "keyword":
                 self.gen += 1  # drop any live search of the command words, show the list again
                 self.people = self.prev_people
@@ -271,11 +306,13 @@ class Session:
             if text:
                 await self.send({"type": "chat", "role": "user", "text": text})
                 self._spawn(self._answer(text))
+        elif self.command_like:  # started like a command ("go karting…") but wasn't one: search it now
+            await self._emit(text.split(), live=False)
         elif not (self.searching or self.pending):  # otherwise _search announces when it finishes
             await self._results_ready()
 
     async def _flush(self, trigger):
-        text = json.loads(await asyncio.to_thread(self.rec.FinalResult)).get("text", "")
+        text = json.loads(await asyncio.to_thread(self.active_rec.FinalResult)).get("text", "")
         await self._segment(text)
         await self._end(trigger)
 
@@ -310,15 +347,21 @@ class Session:
             await self.run_command(kind, None)
 
     async def run_command(self, name, index):
+        if name == "stop":
+            self.auto = False
+            await self.send({"type": "paused", "paused": True})
+            print(f"[session {self.id}] command: stop -> always-listening off")
+            return self._spawn(self._operator("Okay, I stopped listening. Hold space to talk again."))
         if name == "pick":
             if not 0 <= index < len(self.people):
                 return self._spawn(self._operator(f"There is no number {_NUMBER_WORDS[index + 1]}. "
                                                   f"Say a number from one to {_NUMBER_WORDS[len(self.people)]}."
                                      if self.people else "Search for someone first: say a few keywords or a name."))
-            self.mode = "question"
+            self.mode, self.choosing = "question", False
             self._spawn(self._pick(self.people[index]))
         else:
             self.mode = "keyword"
+            self.choosing = bool(self.people) and name == "back"
             self.person, self.history = None, []
             if self.task:
                 self.task.cancel()
@@ -431,14 +474,15 @@ class Session:
         if not self.words:
             return
         n = len(self.people)
+        self.choosing = n > 0
         self._spawn(self._operator(
             f"I found {_NUMBER_WORDS[n]} {'person' if n == 1 else 'people'}. "
-            f"Say a number from one to {_NUMBER_WORDS[n]} to talk with them."
+            f"Say a number from one to {_NUMBER_WORDS[n]}, or say new search."
             if n else "I couldn't find a person for that. Try other words, or say a name."))
 
     # ── search ───────────────────────────────────────────────
-    async def _emit(self, words):
-        if self.command_like or (not self.words and words and words[0] in _COMMAND_START):
+    async def _emit(self, words, live=True):
+        if live and (self.command_like or (not self.words and words and words[0] in _COMMAND_START)):
             self.command_like = True  # "number two", "go back": wait for the end of the utterance
             return
         added = [w for w in words if w not in STOPWORDS]

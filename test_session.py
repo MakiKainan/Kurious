@@ -132,14 +132,79 @@ async def test_always_listening_silence_ends_utterance():
     await settle()
     assert "stopped" in types(out) and s.ended  # silence ended it; revealed once the search finished
     await s.command({"type": "playback_done"})  # operator hint played
+    assert s.choosing and s.active_rec is s.cmd_rec  # five shown: commands only from now on
     await s.audio(b"\0\0")
-    assert s.words == [] and out[-1] == {"type": "partial", "text": "film"}  # next utterance = fresh query
-    assert types(out).count("listening") == 2
+    assert out[-1] == {"type": "partial", "text": "film"} and s.words == ["shark", "ocean"]  # not a new query
+    assert types(out).count("listening") == 1 and types(out).count("query") == 1, types(out)
+
+
+async def test_guardrail_while_choosing():
+    """With the five shown, non-command speech never searches; only a command or "new search" acts."""
+    s, out = make()
+    s.people, s.choosing = CARDS, True
+    FakeRec.script = [("p", "[unk]"), ("p", "[unk] napoleon")]  # what the command grammar returns for other speech
+    await s.command({"type": "ptt", "down": True})
+    for _ in range(2):
+        await s.audio(b"\0\0")
+    s.cmd_rec.leftover = "[unk]"
+    await s.command({"type": "ptt", "down": False})
+    await settle()
+    t = types(out)
+    assert "query" not in t and "listening" not in t and "people" not in t and s.people == CARDS
+    assert {"type": "partial", "text": "napoleon"} in out  # [unk] is not shown
+    hint = next(m for m in out if isinstance(m, dict) and m["type"] == "chat")
+    assert hint == {"type": "chat", "role": "operator", "text": "Say a number from one to three, or say new search."}
+    assert s.choosing and s.mode == "keyword" and s.rec.calls == 0  # the full recognizer never ran
+    await s.command({"type": "playback_done"})
+    out.clear()
+    FakeRec.script = [("p", "new"), ("f", "new search")]
+    await s.command({"type": "auto_listen", "on": True})
+    for _ in range(2):
+        await s.audio(b"\0\0")
+    await settle()
+    assert not s.choosing and s.people == [] and {"type": "listening"} in out
+    out.clear()
+    FakeRec.script = [("p", "volcano"), ("p", "volcano iceland")]
+    for _ in range(2):
+        await s.audio(b"\0\0")
+    await settle()
+    assert [m["words"] for m in out if isinstance(m, dict) and m["type"] == "query"] == [["volcano"]]
+
+
+async def test_stop_and_goodbye_commands():
+    s, out = make()
+    s.people, s.choosing, s.auto = CARDS, True, True
+    FakeRec.script = [("p", "stop"), ("f", "stop listening")]
+    for _ in range(2):
+        await s.audio(b"\0\0")
+    await settle()
+    assert not s.auto and {"type": "paused", "paused": True} in out and s.choosing
+    s.mode, s.choosing, s.person = "question", False, {"card": CARDS[0], "text": "", "voice": "v1"}
+    await s.command({"type": "playback_done"})
+    FakeRec.script = [("p", "goodbye")]
+    await s.command({"type": "ptt", "down": True})
+    await s.audio(b"\0\0")
+    s.rec.leftover = "goodbye"
+    await s.command({"type": "ptt", "down": False})
+    await settle()
+    assert s.mode == "keyword" and s.person is None and s.choosing  # back to the five
+
+
+async def test_command_like_start_is_still_searched():
+    s, out = make()
+    FakeRec.script = [("p", "go karting")]
+    await s.command({"type": "ptt", "down": True})
+    await s.audio(b"\0\0")
+    s.rec.leftover = "go karting champion"
+    await s.command({"type": "ptt", "down": False})
+    await settle()
+    assert [m["words"] for m in out if isinstance(m, dict) and m["type"] == "query"] == [["go", "karting", "champion"]]
+    assert "people" in types(out)
 
 
 async def test_voice_command_pick_bio_and_question():
     s, out = make()
-    s.people = CARDS  # shown by an earlier search
+    s.people, s.choosing = CARDS, True  # shown by an earlier search
     calls.clear()
     FakeRec.script = [("p", "number two"), ("f", "number two")]
     await s.command({"type": "auto_listen", "on": True})
@@ -148,8 +213,7 @@ async def test_voice_command_pick_bio_and_question():
     await settle()
     assert s.mode == "question"
     assert {"type": "mode", "mode": "question", "command": "pick", "index": 1} in out
-    assert "query" not in types(out)  # "number ..." is not searched live
-    assert {"type": "people", "items": CARDS} in out  # the list stays
+    assert "query" not in types(out) and "listening" not in types(out)  # the list stays, nothing searched
     person = next(m for m in out if isinstance(m, dict) and m["type"] == "person")
     assert person["person"]["title"] == "Josephine" and person["voice"] == "label v2"
     assert calls[0] == ("bio", "Josephine", "Josephine intro")
@@ -168,6 +232,7 @@ async def test_voice_command_pick_bio_and_question():
     assert {"type": "chat", "role": "person", "text": "In Corsica."} in out and len(s.history) == 3
     await s.command({"type": "back"})
     assert s.mode == "keyword" and s.person is None and out[-2] == {"type": "people", "items": CARDS}
+    assert s.choosing  # back to the five: still guarded
 
 
 async def test_pick_out_of_range_and_rate_limit():
@@ -228,6 +293,13 @@ def test_parse_command():
     assert asr.parse_command("go back") == ("back", None)
     assert asr.parse_command("new search") == ("new_search", None)
     assert asr.parse_command("number nine") is None
+    assert asr.parse_command("two") == ("pick", 1)
+    assert asr.parse_command("goodbye") == ("back", None) and asr.parse_command("restart") == ("new_search", None)
+    assert asr.parse_command("stop listening") == ("stop", None)
+    assert asr.parse_command("one [unk]") is None and asr.parse_command("[unk]") is None
+    import json as _j
+    for phrase in _j.loads(asr.COMMAND_GRAMMAR)[:-1]:  # every grammar phrase is a command
+        assert asr.parse_command(phrase), phrase
     assert asr.parse_command("first world war") is None
     assert asr.parse_command("napoleon war russia") is None
 
@@ -236,7 +308,8 @@ if __name__ == "__main__":
     test_parse_command()
     for t in (test_push_to_talk_keywords, test_pause_inside_hold_keeps_one_query,
               test_ignored_when_not_listening_or_speaking, test_always_listening_silence_ends_utterance,
-              test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
+              test_guardrail_while_choosing, test_stop_and_goodbye_commands,
+              test_command_like_start_is_still_searched, test_voice_command_pick_bio_and_question, test_pick_out_of_range_and_rate_limit,
               test_bio_falls_back_to_intro, test_barge_in_stops_speech, test_stop_reveals_even_when_idle):
         asyncio.run(t())
         print("ok", t.__name__)

@@ -28,6 +28,14 @@ printf 'GROQ_API_KEY=<your Groq key>\n' > .env && chmod 600 .env
 mkdir -p logs && sudo chown 1000:1000 logs     # the app runs as uid 1000 and writes its CSV logs here
 ```
 
+Port 7860 already taken on the server? Pick a free one (`ss -ltn | grep :7861` prints nothing if 7861 is free) and add it to `.env`:
+
+```bash
+echo 'KURIOUS_PORT=7861' >> .env
+```
+
+That changes only the server side; the app inside the container stays on 7860. Wherever this guide says `7860` for `localhost` (the `curl` check and the tunnel route), use your port instead. The `http://kurious:7860` address in 3c stays 7860, because it talks to the container directly.
+
 ## 2. Build and start
 
 ```bash

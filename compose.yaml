@@ -9,4 +9,4 @@ services:
     volumes:
       - ./logs:/home/user/app/logs        # keep latency/ASR logs across rebuilds
     ports:
-      - "127.0.0.1:7860:7860"             # loopback only: reachable by cloudflared on this host, not by the LAN
+      - "127.0.0.1:${KURIOUS_PORT:-7860}:7860"   # host port from .env (default 7860); loopback only, not reachable from the LAN

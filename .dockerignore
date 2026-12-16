@@ -20,7 +20,7 @@ logs
 # not needed in the image
 *.docx
 *.pdf
-test_*.py
+tests
 run_asr.bat
 docs
 Dockerfile

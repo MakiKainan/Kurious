@@ -3,7 +3,7 @@ import sys
 import time
 
 import people
-from test_rerank import cand, fake_embed
+from tests.test_rerank import cand, fake_embed
 
 KEYS = {"pageid", "title", "description", "thumbnail", "url", "extract", "score"}
 

@@ -88,7 +88,7 @@ The container needs outbound HTTPS. Nothing needs to reach the server from outsi
 
 | Variable | Default | Used by | Notes |
 |---|---|---|---|
-| `GROQ_API_KEY` | — (required) | `llm.py` | Env var, or `.env` next to `llm.py` (laptop). Never printed, never sent to the browser |
+| `GROQ_API_KEY` | — (required) | `llm.py` | Env var, or `.env` next to `llm.py` (laptop; the `GROQ_*` URL/model and `OPENAI_*` lines are read from there too). Never printed, never sent to the browser |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | `llm.py` | |
 | `GROQ_FALLBACK_MODEL` | `qwen/qwen3.8-27b` | `llm.py` | Has its own quota on Groq; `""` disables |
 | `GROQ_URL` | Groq chat completions URL | `llm.py` | Any OpenAI-compatible endpoint |
@@ -140,12 +140,12 @@ py -3.13 -m pip install -r requirements.txt        # includes torch (CPU build o
 
 1. **Vosk model:** download `vosk-model-en-us-0.22-lgraph.zip` from https://alphacephei.com/vosk/models and extract it so `vosk-model-en-us-0.22-lgraph\` sits next to `asr.py`.
 2. **Piper voices:** `py -3.13 tts.py --download` (483 MB into `piper-voices\`).
-3. **Groq key:** create `.env` in the repo root with one line: `GROQ_API_KEY=<your key>`.
+3. **Keys:** `copy .env.example .env`, then set `GROQ_API_KEY` (and optionally `OPENAI_API_KEY`). Leave `KURIOUS_PORT` as is; only Docker reads it.
 4. **Run:** `py -3.13 asr.py` (or double-click `run_asr.bat`). It opens http://localhost:8000. The first start downloads MiniLM (~90 MB) and then prints `[reranker ready]`, `[search warm]`, `[voices ready: 8]`.
 
 `localhost` counts as a secure origin, so the browser allows the mic over plain HTTP. If the server always hears "the", the browser is using the wrong microphone: pick the right one from the mic icon in the address bar.
 
-**Tests:** `py -3.13 test_session.py`, `test_server.py`, `test_finalizer.py` (offline); `test_wiki.py`, `test_rerank.py` (offline, `--net` for live), `test_people.py` (live), `test_tts.py`, `test_llm.py --offline` (or without the flag to call Groq).
+**Tests** (in `tests/`, run from the repo root): `py -3.13 -m tests.test_session`, `tests.test_server`, `tests.test_finalizer` (offline); `tests.test_wiki`, `tests.test_rerank` (offline, `--net` for live), `tests.test_people` (live), `tests.test_tts`, `tests.test_llm --offline` (or without the flag to call Groq).
 
 ---
 
@@ -156,7 +156,7 @@ On the Debian server. Docker must be installed from Docker's own apt repository 
 ```bash
 git clone https://github.com/britoddd/kurious-person.git ~/kurious
 cd ~/kurious
-printf 'GROQ_API_KEY=<your Groq key>\nKURIOUS_PORT=7861\n' > .env && chmod 600 .env
+cp .env.example .env && chmod 600 .env && nano .env   # set GROQ_API_KEY (optional OPENAI_API_KEY); KURIOUS_PORT=7861 already
 mkdir -p logs && sudo chown 1000:1000 logs        # the app runs as uid 1000 and writes its logs here
 sudo docker compose up -d --build                  # first build: 10–15 minutes
 sudo docker compose logs -f kurious                # wait for [search warm] and [voices ready: 8]
@@ -213,7 +213,7 @@ Compose commands only see the containers of the folder they are run in. From ano
 | LLM model | Add the variable to `compose.yaml` (§5), set it in `.env`, `sudo docker compose up -d` |
 | CPU threads | `TORCH_THREADS` / `TTS_THREADS`: add to `compose.yaml` like the LLM model; keep `TTS_THREADS` ≤ the server's free cores |
 | Voices or Vosk model | Edit `tts.py` / `asr.py` and the `Dockerfile` (§3), commit, push, `git pull && sudo docker compose up -d --build` |
-| Trigger words (`search`, `clear`) | `TRIGGER, RESET` in `asr.py`; also the voice guide text in `superfront end/Kurious.dc.html` |
+| Trigger words (`search`, `clear`) | `TRIGGER, RESET` in `asr.py`; also the voice guide text in `web/Kurious.dc.html` |
 
 ---
 

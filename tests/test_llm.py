@@ -1,6 +1,6 @@
 """Tests for llm.py. Offline tests use a fake transport; the live test skips without key/network.
 
-    py -3.13 test_llm.py
+    py -3.13 -m tests.test_llm
 """
 import time
 import urllib.error

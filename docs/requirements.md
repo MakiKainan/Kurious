@@ -110,7 +110,7 @@ It is **deployed on the internet** on free services, so anyone can use it from a
 - **FR-22** Off-topic or unsafe questions get a polite redirect back to the person.
 
 ### 3.6 Frontend (keep the globe)
-- **FR-23** Keep the 3D globe (`superfront end/Kurious.dc.html`) for the home and keyword phases.
+- **FR-23** Keep the 3D globe (`web/Kurious.dc.html`) for the home and keyword phases.
 - **FR-24** The top 5 people are shown as numbered globe tiles or cards (portrait, name, description), selectable by click or voice.
 - **FR-25** After a pick, a person panel with a chat view slides in:
   - portrait, name, description
@@ -181,7 +181,7 @@ Home server, Docker container (2 vCPU / 4 GB is enough; uses ~1.8 GB)  ← v3: H
 | `rerank.py` | Person weights, no obviousness penalty, top 5, plus chunk retrieval for Q&A grounding. |
 | New: LLM client | Groq calls for bio + Q&A, history, grounding prompt. |
 | New: TTS | Piper wrapper: operator voice, character-voice rules (FR-14), sentence-by-sentence synthesis. |
-| `superfront end/` | Mic capture, push-to-talk / always-listening, top-5 selection, person chat panel, audio playback. |
+| `web/` | Mic capture, push-to-talk / always-listening, top-5 selection, person chat panel, audio playback. |
 | New: `Dockerfile`, `compose.yaml` | Image build with the models inside; compose runs it on the server. |
 | `requirements.txt` | Add `piper-tts` and an OpenAI-compatible client (or plain `requests`). Remove `sounddevice`. |
 | Tests | Session isolation, person filter, voice rules, grounding prompt, TTS chunking. |

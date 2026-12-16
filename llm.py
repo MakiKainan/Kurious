@@ -14,25 +14,6 @@ import time
 import urllib.error
 import urllib.request
 
-URL = os.environ.get("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
-MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
-FALLBACK_MODEL = os.environ.get("GROQ_FALLBACK_MODEL", "qwen/qwen3.8-27b")  # own quota on Groq; "" disables
-# Backup when Groq fails (key dead, quota gone on both models, outage). Any OpenAI-compatible endpoint works,
-# e.g. a second Groq key: OPENAI_URL=<Groq URL>, OPENAI_MODEL=openai/gpt-oss-120b.
-BACKUP_URL = os.environ.get("OPENAI_URL", "https://api.openai.com/v1/chat/completions")
-BACKUP_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini")  # a non-reasoning chat model
-TIMEOUT = 15          # seconds per request
-HISTORY = 12          # messages kept = last 6 Q&A turns (FR-20)
-MAX_RETRY_WAIT = 10   # seconds; a longer retry-after on 429 fails immediately
-
-
-class LLMError(Exception):
-    pass
-
-
-class RateLimited(LLMError):
-    pass
-
 
 def _env(name):
     """Environment variable, else the line in .env next to this file; None if unset or empty."""
@@ -45,6 +26,26 @@ def _env(name):
             if key.strip() == name and value.strip():
                 return value.strip().strip("'\"")
     return None
+
+
+URL = _env("GROQ_URL") or "https://api.groq.com/openai/v1/chat/completions"
+MODEL = _env("GROQ_MODEL") or "openai/gpt-oss-120b"
+FALLBACK_MODEL = os.environ.get("GROQ_FALLBACK_MODEL", "qwen/qwen3.8-27b")  # own quota on Groq; "" disables
+# Backup when Groq fails (key dead, quota gone on both models, outage). Any OpenAI-compatible endpoint works,
+# e.g. a second Groq key: OPENAI_URL=<Groq URL>, OPENAI_MODEL=openai/gpt-oss-120b.
+BACKUP_URL = _env("OPENAI_URL") or "https://api.openai.com/v1/chat/completions"
+BACKUP_MODEL = _env("OPENAI_MODEL") or "gpt-4.1-mini"  # a non-reasoning chat model
+TIMEOUT = 15          # seconds per request
+HISTORY = 12          # messages kept = last 6 Q&A turns (FR-20)
+MAX_RETRY_WAIT = 10   # seconds; a longer retry-after on 429 fails immediately
+
+
+class LLMError(Exception):
+    pass
+
+
+class RateLimited(LLMError):
+    pass
 
 
 def _key():

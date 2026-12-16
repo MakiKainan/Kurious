@@ -1,4 +1,4 @@
-"""py -3.13 test_tts.py"""
+"""py -3.13 -m tests.test_tts"""
 import io
 import wave
 

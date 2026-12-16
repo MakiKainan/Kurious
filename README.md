@@ -44,7 +44,7 @@ py -3.13 tts.py --download        # Piper voices (483 MB)
 ```
 
 1. Download `vosk-model-en-us-0.22-lgraph` from https://alphacephei.com/vosk/models and extract it next to `asr.py`.
-2. Create `.env` with `GROQ_API_KEY=<your key>` (free key at console.groq.com). It is gitignored.
+2. `copy .env.example .env` and put your Groq key in it (free key at console.groq.com). `.env` is gitignored.
 3. `py -3.13 asr.py` (or `run_asr.bat`) and open http://localhost:8000. Allow the microphone.
 
 Options: `--port 8000`, `--host 0.0.0.0`, `--no-browser`, `--save-audio` (keeps the last utterance in `logs/` to check the mic; off by default).
@@ -55,7 +55,7 @@ Docker on a home server, published through Cloudflare Tunnel:
 
 ```bash
 git clone https://github.com/britoddd/kurious-person.git ~/kurious && cd ~/kurious
-printf 'GROQ_API_KEY=<key>\nKURIOUS_PORT=7861\n' > .env && chmod 600 .env
+cp .env.example .env && chmod 600 .env && nano .env   # GROQ_API_KEY, optional OPENAI_API_KEY
 mkdir -p logs && sudo chown 1000:1000 logs
 sudo docker compose up -d --build
 ```
@@ -65,9 +65,21 @@ Then route a hostname in the tunnel to `localhost:7861`. Full steps, updates and
 ## Tests
 
 ```powershell
-py -3.13 test_session.py; py -3.13 test_server.py; py -3.13 test_finalizer.py   # offline
-py -3.13 test_wiki.py; py -3.13 test_rerank.py                                  # offline; --net for live
-py -3.13 test_people.py; py -3.13 test_tts.py; py -3.13 test_llm.py --offline
+py -3.13 -m tests.test_session; py -3.13 -m tests.test_server; py -3.13 -m tests.test_finalizer   # offline
+py -3.13 -m tests.test_wiki; py -3.13 -m tests.test_rerank                                         # offline; --net for live
+py -3.13 -m tests.test_people; py -3.13 -m tests.test_tts; py -3.13 -m tests.test_llm --offline
+```
+
+Run them from the repo root (the `-m` form keeps the app modules importable).
+
+```text
+Kurious/
+├── asr.py, server.py, people.py, rerank.py, wiki*.py, llm.py, tts.py   the app
+├── web/        the page (globe, panels, mic worklet, icon)
+├── tests/      offline and live tests
+├── docs/       installation, requirements, file map
+├── Dockerfile, compose.yaml, requirements.txt
+└── .env.example  copy to .env
 ```
 
 ## Documentation

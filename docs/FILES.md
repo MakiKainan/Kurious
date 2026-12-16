@@ -14,14 +14,15 @@
 | `tts.py` | Piper speech synthesis: the operator voice, picking a character voice from the person's facts, one WAV per sentence. `python tts.py --download` fetches the voices. |
 | `run_asr.bat` | Double-click to start the app on Windows. |
 
-## The page (`superfront end/`)
+## The page (`web/`)
 | File | What it does |
 |---|---|
 | `Kurious.dc.html` | The page: 3D globe, live words, the five people, the conversation panel, the voice guide bar, buttons. |
 | `support.js` | Runtime for the page template. |
 | `mic-worklet.js` | Runs in the browser: turns the microphone into 16 kHz audio chunks for the server. |
+| `favicon.svg` | The site icon. |
 
-## Tests
+## Tests (`tests/`, run from the repo root: `py -3.13 -m tests.test_session`)
 | File | What it checks |
 |---|---|
 | `test_session.py` | Push-to-talk, always-listening, trigger and clear words, the Stop & Search button, voice commands and the guardrail, pick → bio → question, barge-in, noise "the". |
@@ -35,6 +36,7 @@
 ## Setup and deployment
 | File | What it's for |
 |---|---|
+| `.env.example` | Template for `.env`: copy it and fill in the keys. |
 | `requirements.txt` | Python packages. |
 | `Dockerfile` | Builds the image with the Vosk model, MiniLM and the Piper voices inside. |
 | `compose.yaml` | Runs the image on the server: port, `.env` key, log folder. |
@@ -45,7 +47,7 @@
 ## Not in git (created locally)
 | Path | What's inside |
 |---|---|
-| `.env` | `GROQ_API_KEY` (and `KURIOUS_PORT` on the server). Never commit it. |
+| `.env` | Copy of `.env.example`: `GROQ_API_KEY`, optional `OPENAI_API_KEY`, `KURIOUS_PORT` on the server. Never commit it. |
 | `vosk-model-en-us-0.22-lgraph/` | Speech recognition model (205 MB). |
 | `piper-voices/` | The 8 Piper voices (483 MB). |
 | `cache.db` | Wikipedia answers for 24 h. Safe to delete; it rebuilds itself. |

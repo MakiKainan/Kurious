@@ -33,7 +33,7 @@ def _static(root, path):
                                         ("Cache-Control", "no-cache")]), body)
 
 
-async def serve_forever(session_factory, host="localhost", port=8000, serve_dir="superfront end", ready=None):
+async def serve_forever(session_factory, host="localhost", port=8000, serve_dir="web", ready=None):
     root = os.path.realpath(serve_dir)
 
     def process_request(connection, request):

@@ -18,5 +18,5 @@ venv/
 .vscode/
 .idea/
 
-.env
 piper-voices/
+.env
